@@ -1,0 +1,67 @@
+"""Tests for Conventional Commit parsing and attribution-trailer policy."""
+
+from scripts.conventional_commits import (
+    parse_message,
+    validate_message,
+    validate_trailers,
+)
+
+
+def test_valid_feature_commit() -> None:
+    assert validate_message("feat(ui): add holidays tab") == []
+
+
+def test_invalid_type_is_rejected() -> None:
+    errors = validate_message("feature: add holidays tab")
+
+    assert any("unsupported commit type" in error for error in errors)
+
+
+def test_breaking_change_footer_is_detected() -> None:
+    commit = parse_message(
+        "feat(api): remove legacy parameter\n\nBREAKING CHANGE: clients must migrate"
+    )
+
+    assert commit.breaking is True
+
+
+def test_human_coauthor_is_allowed() -> None:
+    trailers = {"Co-authored-by": ("Maria Silva <maria@example.com>",)}
+
+    assert validate_trailers(trailers) == []
+
+
+def test_tool_coauthor_is_rejected() -> None:
+    trailers = {"Co-authored-by": ("Claude <noreply@anthropic.com>",)}
+
+    errors = validate_trailers(trailers)
+
+    assert any("Assisted-by" in error for error in errors)
+
+
+def test_bot_coauthor_is_rejected() -> None:
+    trailers = {"Co-authored-by": ("github-actions[bot] <actions@github.com>",)}
+
+    errors = validate_trailers(trailers)
+
+    assert any("Assisted-by" in error for error in errors)
+
+
+def test_assisted_by_is_allowed() -> None:
+    trailers = {"Assisted-by": ("opencode",)}
+
+    assert validate_trailers(trailers) == []
+
+
+def test_release_commit_is_parsed() -> None:
+    commit = parse_message("chore(release): v1.3.0")
+
+    assert commit.is_release is True
+    assert commit.release_version == "1.3.0"
+
+
+def test_release_commit_with_github_pull_request_suffix_is_parsed() -> None:
+    commit = parse_message("chore(release): v1.3.0 (#42)")
+
+    assert commit.is_release is True
+    assert commit.release_version == "1.3.0"

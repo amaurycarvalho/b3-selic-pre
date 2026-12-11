@@ -1,24 +1,82 @@
-name: Build and release
+name: Release
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Version tag (e.g., v1.0.0)"
-        required: true
-        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  detect:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.detect.outputs.sha }}
+      is_release: ${{ steps.detect.outputs.is_release }}
+      tag_exists: ${{ steps.detect.outputs.tag_exists }}
+      version: ${{ steps.detect.outputs.version }}
+      tag: ${{ steps.detect.outputs.tag }}
+      has_pending: ${{ steps.detect.outputs.has_pending }}
+      next_version: ${{ steps.detect.outputs.next_version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Detect release state
+        id: detect
+        run: python -m scripts.release_automation detect
+
+  prepare:
+    needs: detect
+    if: needs.detect.outputs.is_release != 'true' && needs.detect.outputs.has_pending == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Require RELEASE_TOKEN
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "::error::RELEASE_TOKEN is required for automated release PRs."
+            echo "Configure a fine-grained PAT with contents and pull-requests write access."
+            exit 1
+          fi
+      - name: Create or update release pull request
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: python -m scripts.release_automation prepare --auto-merge
+
   ci:
+    needs: detect
+    if: needs.detect.outputs.is_release == 'true' && needs.detect.outputs.tag_exists != 'true'
     uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.detect.outputs.sha }}
 
   build:
-    needs: ci
+    needs: [detect, ci]
+    if: needs.detect.outputs.is_release == 'true' && needs.detect.outputs.tag_exists != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +93,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.detect.outputs.sha }}
+          fetch-depth: 0
 
       - uses: actions/setup-python@v7
         with:
@@ -64,19 +125,51 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: dist/${{ matrix.artifact_name }}*
 
-  release:
-    needs: build
+  publish:
+    needs: [detect, build]
+    if: needs.detect.outputs.is_release == 'true' && needs.detect.outputs.tag_exists != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.detect.outputs.sha }}
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
 
       - uses: actions/download-artifact@v8
 
+      - name: Create tag and release branch
+        env:
+          VERSION: ${{ needs.detect.outputs.version }}
+          TAG: ${{ needs.detect.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git rev-parse --verify --quiet "refs/tags/$TAG"; then
+            echo "Tag $TAG already exists locally"
+          else
+            git tag -a "$TAG" -m "Release $VERSION"
+          fi
+          git push origin "$TAG"
+          git push origin "HEAD:refs/heads/release/$TAG" --force
+
+      - name: Generate release notes
+        env:
+          VERSION: ${{ needs.detect.outputs.version }}
+        run: python -m scripts.release_automation notes --version "$VERSION" --output RELEASE_NOTES.md
+
       - uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
-          files: b3-selic-pre-*/*
-          body_path: CHANGELOG.md
+          tag_name: ${{ needs.detect.outputs.tag }}
+          name: ${{ needs.detect.outputs.tag }}
+          body_path: RELEASE_NOTES.md
+          files: |
+            b3-selic-pre-*/*
+            b3-selic-pre.desktop

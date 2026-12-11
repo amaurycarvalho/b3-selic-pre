@@ -132,6 +132,22 @@ Specification synchronization of `openspec/specs/` after merge is owned by the
 repository's post-merge specification flow. Stop at Git branch and pull-request
 state; do not synchronize specifications from this Skill.
 
+## Automated release pull requests
+
+Versioning and release are automated. Do not bump versions, edit `CHANGELOG.md`,
+create tags, or create `release/vX.Y.Z` branches by hand.
+
+- After a merge to `main`, the release workflow opens or updates the
+  `chore/release` pull request.
+- The release pull request title is `chore(release): vX.Y.Z`; it is integrated
+  with Squash and Merge like any other pull request.
+- Once the release commit is on `main`, the workflow creates `vX.Y.Z`,
+  `release/vX.Y.Z`, and the GitHub Release.
+- Treat `chore/release` as automation-owned. Do not force-push or edit it
+  manually while the workflow is running.
+- Commit subjects and pull-request titles must follow Conventional Commits.
+- Credit humans with `Co-authored-by:` and tools/agents with `Assisted-by:`.
+
 ## Parallel open pull requests
 
 Do not automatically rebase every open pull request after a merge.

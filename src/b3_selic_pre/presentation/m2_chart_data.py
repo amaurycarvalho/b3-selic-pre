@@ -14,6 +14,7 @@ from b3_selic_pre.application.m2.indicators import (
 )
 from b3_selic_pre.application.m2.series import (
     accumulated_variation,
+    normalize_base100,
     shift_months,
 )
 from b3_selic_pre.domain.m2 import ATIVO_M2, METODO_M2, UNIDADE_M2
@@ -133,12 +134,15 @@ def build_chart_data(
             base100=options.base100,
         )
     if options.base100:
-        base = windowed[0].valor
-        values = (
-            tuple(100 * quote.valor / base for quote in windowed)
-            if base
-            else ()
-        )
+        normalized = normalize_base100(windowed)
+        if not normalized:
+            return M2ChartData(
+                vazio=True,
+                mensagem=EMPTY_MESSAGE,
+                janela=options.janela,
+                base100=True,
+            )
+        values = tuple(quote.valor for quote in normalized)
         unidade = "índice (100 no início)"
     else:
         values = tuple(

@@ -20,6 +20,11 @@ from b3_selic_pre.presentation.mcp.feriados_handlers import (
     feriados_exportar,
     feriados_listar,
 )
+from b3_selic_pre.presentation.mcp.m2_handlers import (
+    m2_exportar,
+    m2_indicadores,
+    m2_serie,
+)
 from b3_selic_pre.presentation.mcp.protocol import InvalidParams
 from b3_selic_pre.presentation.mcp.reserves_handlers import (
     reservas_exportar,
@@ -58,6 +63,9 @@ _HANDLERS: dict[str, Handler] = {
     "reservas_serie": reservas_serie,
     "reservas_indicadores": reservas_indicadores,
     "reservas_exportar": reservas_exportar,
+    "m2_serie": m2_serie,
+    "m2_indicadores": m2_indicadores,
+    "m2_exportar": m2_exportar,
     "feriados_listar": feriados_listar,
     "feriados_consultar": feriados_consultar,
     "feriados_exportar": feriados_exportar,

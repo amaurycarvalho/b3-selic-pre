@@ -341,3 +341,17 @@ def reservas(args: argparse.Namespace, controller: object) -> int:
     from b3_selic_pre.presentation.cli_reserves import reservas as _handler
 
     return _handler(args, controller)
+
+
+def m2_controller(services: object) -> object:
+    """Monta o controller headless do M2 a partir dos serviços."""
+    from b3_selic_pre.presentation.monetario_tab import M2TabController
+
+    return M2TabController(services)
+
+
+def m2(args: argparse.Namespace, controller: object) -> int:
+    """Delega a consulta do M2 ao handler headless dedicado."""
+    from b3_selic_pre.presentation.cli_m2 import m2 as _handler
+
+    return _handler(args, controller)

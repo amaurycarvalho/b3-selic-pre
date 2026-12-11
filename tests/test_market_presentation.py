@@ -484,6 +484,7 @@ def test_shell_registers_cambio_between_tesouro_and_sobre():
         "SELIC Pré",
         "Tesouro Direto",
         "Câmbio e Reserva",
+        "Monetário",
         "Feriados",
         "Sobre",
     ]

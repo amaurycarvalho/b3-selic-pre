@@ -100,6 +100,7 @@ def _point_from_item(
     origem: str,
     metodo: str,
     extraido_em: str,
+    ativo: str = ATIVO_RESERVAS,
 ) -> MarketQuote | None:
     if not isinstance(item, dict):
         return None
@@ -115,7 +116,7 @@ def _point_from_item(
         return None
     return MarketQuote(
         data=day,
-        ativo=ATIVO_RESERVAS,
+        ativo=ativo,
         valor=parsed,
         unidade=unidade,
         origem=origem,
@@ -185,7 +186,9 @@ class SnapshotMixin:
         return payload
 
     def read_snapshot_points(
-        self: SnapshotMixin, fonte: str
+        self: SnapshotMixin,
+        fonte: str,
+        ativo: str = ATIVO_RESERVAS,
     ) -> list[MarketQuote]:
         """Read a normalized snapshot as domain quotes."""
         payload = self.read_snapshot(fonte)
@@ -198,7 +201,7 @@ class SnapshotMixin:
         quotes: list[MarketQuote] = []
         for item in payload.get("points", []) or []:
             point = _point_from_item(
-                item, unidade, origem, metodo, extraido_em
+                item, unidade, origem, metodo, extraido_em, ativo
             )
             if point is not None:
                 quotes.append(point)

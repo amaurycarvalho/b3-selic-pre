@@ -11,12 +11,35 @@ HoverPoint = tuple[float, float, str]
 Canvas = Any
 Event = Any
 Transform = Any
+
+HOVER_MODE_POINT = "point"
+HOVER_MODE_X = "x"
 _THRESHOLD_PX = 20
+_X_THRESHOLD_PX = 24
 
 
-def register_hover(ax: Axes, points: list[HoverPoint]) -> None:
-    """Attach hover points to an axes for later cursor lookup."""
+def register_hover(
+    ax: Axes,
+    points: list[HoverPoint],
+    mode: str = HOVER_MODE_POINT,
+) -> None:
+    """Attach hover points and a lookup mode to an axes."""
     ax._hover_points = points  # type: ignore[attr-defined]
+    ax._hover_mode = mode  # type: ignore[attr-defined]
+    ax._hover_origin = ax  # type: ignore[attr-defined]
+
+
+def share_hover(target: Axes, origin: Axes) -> None:
+    """Share ``origin`` hover data with a twinned axes."""
+    target._hover_points = getattr(  # type: ignore[attr-defined]
+        origin, "_hover_points", None
+    )
+    target._hover_mode = getattr(  # type: ignore[attr-defined]
+        origin, "_hover_mode", HOVER_MODE_POINT
+    )
+    target._hover_origin = getattr(  # type: ignore[attr-defined]
+        origin, "_hover_origin", origin
+    )
 
 
 class HoverTooltip:
@@ -37,17 +60,16 @@ class HoverTooltip:
         if not points:
             self._hide()
             return
-        transform = event.inaxes.transData
-        nearest = min(
-            points,
-            key=lambda point: _distance_px(transform, point, event),
-        )
-        if _distance_px(transform, nearest, event) > _THRESHOLD_PX:
+        origin = getattr(event.inaxes, "_hover_origin", event.inaxes)
+        mode = getattr(event.inaxes, "_hover_mode", HOVER_MODE_POINT)
+        transform = origin.transData
+        nearest = _nearest(transform, points, event, mode)
+        if _distance_px(transform, nearest, event, mode) > _threshold(mode):
             self._hide()
             return
         if nearest != self._last_key:
             self._last_key = nearest
-            self._show(event.inaxes, nearest)
+            self._show(origin, nearest)
 
     def _show(self: HoverTooltip, ax: Axes, point: HoverPoint) -> None:
         if self._annotation is None or self._annotation.axes is not ax:
@@ -85,8 +107,37 @@ class HoverTooltip:
         self.canvas.draw_idle()
 
 
+def _threshold(mode: str) -> float:
+    return _X_THRESHOLD_PX if mode == HOVER_MODE_X else _THRESHOLD_PX
+
+
+def _nearest(
+    transform: Transform,
+    points: list[HoverPoint],
+    event: Event,
+    mode: str,
+) -> HoverPoint:
+    if mode == HOVER_MODE_X:
+        return min(
+            points,
+            key=lambda point: abs(
+                transform.transform((point[0], point[1]))[0] - event.x
+            ),
+        )
+    return min(
+        points,
+        key=lambda point: _distance_px(transform, point, event, mode),
+    )
+
+
 def _distance_px(
-    transform: Transform, point: HoverPoint, event: Event
+    transform: Transform,
+    point: HoverPoint,
+    event: Event,
+    mode: str = HOVER_MODE_POINT,
 ) -> float:
     x_px, y_px = transform.transform((point[0], point[1]))
-    return ((x_px - event.x) ** 2 + (y_px - event.y) ** 2) ** 0.5
+    delta_x = x_px - event.x
+    if mode == HOVER_MODE_X:
+        return abs(delta_x)
+    return (delta_x**2 + (y_px - event.y) ** 2) ** 0.5

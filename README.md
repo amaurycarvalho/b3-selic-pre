@@ -209,6 +209,11 @@ A autoria usa dois trailers distintos:
 - `Co-authored-by: Nome <email>` somente para coautores humanos;
 - `Assisted-by: <ferramenta-ou-agente>` para ferramentas e agentes de IA.
 
+Exceção: em commits automáticos `chore(release): vX.Y.Z`, o GitHub pode
+adicionar `Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>`.
+A validação ignora esse trailer específico apenas nesses commits de release; a
+automação continua creditada com `Assisted-by:`.
+
 Valide a mensagem localmente com:
 
 ```bash

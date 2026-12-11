@@ -133,10 +133,20 @@ def parse_message(text: str) -> ConventionalCommit:
 
 
 def parse_trailers(body: str) -> dict[str, tuple[str, ...]]:
-    """Extract Git trailers from a message body."""
+    """Extract Git trailers from the trailing footer block of a message body."""
+    trailer_lines: list[str] = []
+    for raw_line in reversed(body.splitlines()):
+        stripped = raw_line.strip()
+        if not stripped:
+            trailer_lines.append("")
+            continue
+        if not TRAILER_PATTERN.match(stripped):
+            break
+        trailer_lines.append(stripped)
+
     trailers: dict[str, list[str]] = {}
-    for raw_line in body.splitlines():
-        match = TRAILER_PATTERN.match(raw_line.strip())
+    for line in reversed(trailer_lines):
+        match = TRAILER_PATTERN.match(line)
         if not match:
             continue
         trailers.setdefault(match.group("token"), []).append(match.group("value").strip())

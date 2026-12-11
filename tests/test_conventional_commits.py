@@ -2,6 +2,7 @@
 
 from scripts.conventional_commits import (
     parse_message,
+    parse_trailers,
     validate_message,
     validate_trailers,
 )
@@ -89,3 +90,34 @@ def test_normal_commit_rejects_github_actions_bot_coauthor() -> None:
     errors = validate_message(message)
 
     assert any("Assisted-by" in error for error in errors)
+
+
+def test_parse_trailers_ignores_examples_outside_footer() -> None:
+    body = (
+        "Example:\n\n"
+        "```text\n"
+        "Co-authored-by: OpenCode <noreply@opencode.ai>\n"
+        "```\n\n"
+        "Assisted-by: opencode"
+    )
+
+    assert parse_trailers(body) == {"Assisted-by": ("opencode",)}
+
+
+def test_parse_trailers_handles_blank_lines_between_footers() -> None:
+    body = (
+        "Release v1.3.0\n\n"
+        "Assisted-by: b3-selic-pre release automation\n\n"
+        "Co-authored-by: github-actions[bot] "
+        "<41898282+github-actions[bot]@users.noreply.github.com>"
+    )
+
+    trailers = parse_trailers(body)
+
+    assert trailers["Assisted-by"] == ("b3-selic-pre release automation",)
+    assert trailers["Co-authored-by"] == (
+        (
+            "github-actions[bot] "
+            "<41898282+github-actions[bot]@users.noreply.github.com>"
+        ),
+    )

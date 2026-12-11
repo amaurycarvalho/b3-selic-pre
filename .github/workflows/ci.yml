@@ -56,7 +56,14 @@ jobs:
         env:
           BEFORE_SHA: ${{ github.event.before }}
           AFTER_SHA: ${{ github.event.after }}
-        run: python -m scripts.check_commit_message --range "$BEFORE_SHA..$AFTER_SHA"
+        run: |
+          if [ -n "$BEFORE_SHA" ] \
+            && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            python -m scripts.check_commit_message --range "$BEFORE_SHA..$AFTER_SHA"
+          else
+            python -m scripts.check_commit_message --message "$(git log -1 --format=%B "$AFTER_SHA")"
+          fi
 
   lint:
     if: github.event_name == 'push' && github.event.deleted == false && github.ref_name != 'chore/release' && inputs.run_quality_gate != true

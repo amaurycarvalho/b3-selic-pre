@@ -57,6 +57,24 @@ Ferramentas e agentes de IA que auxiliaram o trabalho SHALL ser creditados com o
 - **WHEN** o commit contém `Assisted-by: opencode`
 - **THEN** a validação de trailers passa
 
+### Requirement: Exceção para commit automático de release
+
+O commit `chore(release): vX.Y.Z` gerado pelo Squash and Merge PODE conter o trailer automático do GitHub `Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>`.
+
+- A validação SHALL ignorar esse trailer específico apenas em commits de release.
+- A automação SHALL continuar creditada com `Assisted-by:`.
+- Em qualquer outro commit, `Co-authored-by` de ferramentas ou bots SHALL continuar sendo rejeitado.
+
+#### Scenario: Release commit com coautor automático
+
+- **WHEN** o commit é `chore(release): v1.3.0 (#3)` e contém o `Co-authored-by` do `github-actions[bot]` gerado pelo GitHub
+- **THEN** a validação de trailers passa
+
+#### Scenario: Commit normal com bot continua rejeitado
+
+- **WHEN** um commit `feat:` contém `Co-authored-by: github-actions[bot] <...>`
+- **THEN** a validação falha e orienta o uso de `Assisted-by:`
+
 ### Requirement: Integração somente por Squash and Merge
 
 Alterações em `main` SHALL ser integradas por pull request com Squash and Merge, preservando histórico linear.

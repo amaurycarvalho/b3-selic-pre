@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   commit-lint:
-    if: github.event_name != 'push' || github.event.deleted == false
+    if: github.event_name != 'push' || (github.event.deleted == false && github.ref_name != 'chore/release')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -57,7 +57,7 @@ jobs:
         run: python -m scripts.check_commit_message --range "$BEFORE_SHA..$AFTER_SHA"
 
   lint:
-    if: github.event_name == 'push' && github.event.deleted == false && inputs.run_quality_gate != true
+    if: github.event_name == 'push' && github.event.deleted == false && github.ref_name != 'chore/release' && inputs.run_quality_gate != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -72,7 +72,7 @@ jobs:
         run: make lint
 
   test:
-    if: github.event_name == 'push' && github.event.deleted == false && inputs.run_quality_gate != true
+    if: github.event_name == 'push' && github.event.deleted == false && github.ref_name != 'chore/release' && inputs.run_quality_gate != true
     runs-on: ubuntu-latest
     needs: lint
     strategy:

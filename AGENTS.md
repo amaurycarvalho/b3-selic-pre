@@ -25,6 +25,7 @@ Executable entry points and CLI composition roots may wire infrastructure explic
 - The pull-request title becomes the squash commit subject and MUST follow Conventional Commits (`<type>(<scope>): <description>`).
 - Commit types drive Semantic Versioning: breaking changes bump major, `feat` bumps minor, and other conventional types bump patch.
 - Human coauthors use `Co-authored-by: Name <email>`. Tools and AI agents MUST be credited with `Assisted-by: <tool-or-agent>` and MUST NOT appear in `Co-authored-by`.
+- Exception: GitHub may add `Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>` to the automated `chore(release): vX.Y.Z` squash commit. Validation ignores that exact trailer only for release commits.
 - Validation: `python -m scripts.check_commit_message --message "<message>"` or `--range <base>..<head>`.
 
 ## Release automation

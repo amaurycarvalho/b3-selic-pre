@@ -32,6 +32,10 @@ COAUTHOR_PATTERN = re.compile(r"^(?P<name>.+?)\s*<(?P<email>[^<>]+)>$")
 RELEASE_PATTERN = re.compile(
     r"^chore\(release\):\s*v(?P<version>\d+\.\d+\.\d+)(?:\s+\(#\d+\))?$"
 )
+GITHUB_ACTIONS_BOT_COAUTHOR = (
+    "github-actions[bot] "
+    "<41898282+github-actions[bot]@users.noreply.github.com>"
+)
 
 TOOL_EXACT_NAMES = frozenset(
     {
@@ -129,10 +133,20 @@ def parse_message(text: str) -> ConventionalCommit:
 
 
 def parse_trailers(body: str) -> dict[str, tuple[str, ...]]:
-    """Extract Git trailers from a message body."""
+    """Extract Git trailers from the trailing footer block of a message body."""
+    trailer_lines: list[str] = []
+    for raw_line in reversed(body.splitlines()):
+        stripped = raw_line.strip()
+        if not stripped:
+            trailer_lines.append("")
+            continue
+        if not TRAILER_PATTERN.match(stripped):
+            break
+        trailer_lines.append(stripped)
+
     trailers: dict[str, list[str]] = {}
-    for raw_line in body.splitlines():
-        match = TRAILER_PATTERN.match(raw_line.strip())
+    for line in reversed(trailer_lines):
+        match = TRAILER_PATTERN.match(line)
         if not match:
             continue
         trailers.setdefault(match.group("token"), []).append(match.group("value").strip())
@@ -173,6 +187,27 @@ def validate_trailers(trailers: dict[str, tuple[str, ...]]) -> list[str]:
     return errors
 
 
+def _trailers_for_validation(commit: ConventionalCommit) -> dict[str, tuple[str, ...]]:
+    """Ignore the bot coauthor GitHub adds to automated release commits."""
+    trailers = commit.trailers
+    if not commit.is_release:
+        return trailers
+
+    coauthors = trailers.get("Co-authored-by", ())
+    filtered = tuple(
+        value for value in coauthors if value != GITHUB_ACTIONS_BOT_COAUTHOR
+    )
+    if len(filtered) == len(coauthors):
+        return trailers
+
+    updated = dict(trailers)
+    if filtered:
+        updated["Co-authored-by"] = filtered
+    else:
+        updated.pop("Co-authored-by", None)
+    return updated
+
+
 def validate_message(
     text: str,
     *,
@@ -200,5 +235,5 @@ def validate_message(
                 f"{max_header_length}"
             )
 
-    errors.extend(validate_trailers(commit.trailers))
+    errors.extend(validate_trailers(_trailers_for_validation(commit)))
     return errors

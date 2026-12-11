@@ -26,7 +26,8 @@ def fetch_latest_version(timeout: float = TIMEOUT_SECONDS) -> str | None:
         RELEASE_API_URL, headers={"User-Agent": USER_AGENT}
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        # semgrep note: URL fixa e HTTPS da API de releases do GitHub.
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosemgrep
             if response.status != 200:
                 return None
             body = response.read()

@@ -1,112 +1,132 @@
 ## Purpose
 
-Automatizar o build e a publicação de executáveis do `b3-selic-pre` para Windows, Linux e macOS via PyInstaller em um workflow GitHub Actions, eliminando a necessidade de o usuário instalar Python e dependências manualmente.
+Automatizar a versão da aplicação, o changelog, a tag e a publicação de executáveis do `b3-selic-pre` a partir dos commits convencionais integrados em `main`, sem push direto e mantendo histórico de release em branches dedicadas.
 
 ## Requirements
 
-### Requirement: Build executáveis multiplataforma
-O sistema SHALL gerar executáveis do `b3-selic-pre` para Windows, Linux e macOS via PyInstaller em um workflow GitHub Actions, após aprovação do quality gate.
+### Requirement: Versionamento automático por Conventional Commits
 
-#### Scenario: Build em todos os OS
-- **WHEN** o workflow é disparado E o job `ci` conclui com sucesso
-- **THEN** o job `build-linux` executa no runner `ubuntu-24.04` e o job `build-desktop` executa nos runners `windows-2025` e `macos-26`
-- **THEN** cada job executa `make install && make build`
-- **THEN** o PyInstaller gera o executável no diretório `dist/`
-- **THEN** o binário é renomeado com prefixo da plataforma (`b3-selic-pre-linux`, `b3-selic-pre-windows.exe`, `b3-selic-pre-macos`)
+O workflow de release SHALL derivar a próxima versão semântica dos commits convencionais existentes em `main` desde a última tag `v*`.
 
-#### Scenario: Build Linux em ambiente fixo
-- **WHEN** o job `build-linux` é executado
-- **THEN** o build ocorre dentro de um container baseado em Ubuntu 24.04, independente da imagem do runner
-- **THEN** o binário resultante não exige versão de glibc superior à do Ubuntu 24.04
+- `BREAKING CHANGE` ou `!` SHALL incrementar a versão major.
+- `feat` SHALL incrementar a versão minor quando não houver breaking change.
+- Demais tipos convencionais SHALL incrementar a versão patch.
+- Commits de merge e commits `chore(release): vX.Y.Z` SHALL ser ignorados no cálculo.
+- Commits não convencionais SHALL bloquear a automação com erro explícito.
 
-#### Scenario: Falha em um OS não bloqueia os demais
-- **WHEN** o build falha em um runner específico
-- **THEN** os demais runners continuam e produzem seus artefatos
-- **THEN** o job `release` NÃO é executado (release depende de sucesso total)
+#### Scenario: Feature gera versão minor
 
-### Requirement: Quality gate bloqueia release
-O workflow de release SHALL executar o quality gate completo via `ci.yml` antes de construir qualquer binário. Um job `ci` que referencia `.github/workflows/ci.yml` via `workflow_call` deve ser executado antes do job `build`.
+- **WHEN** a última tag é `v1.2.0` e existe um commit `feat: nova aba` em `main`
+- **THEN** a próxima versão SHALL ser `1.3.0`
 
-#### Scenario: CI passa, build prossegue
-- **WHEN** o workflow de release é disparado (tag `v*` ou `workflow_dispatch`)
-- **THEN** o job `ci` executa `ci.yml` com todos os checks de qualidade
-- **THEN** se `ci` passa, o job `build` inicia em todas as plataformas
-- **THEN** se `ci` passa, o job `release` publica os binários
+#### Scenario: Breaking change gera versão major
 
-#### Scenario: CI falha, release bloqueada
-- **WHEN** o job `ci` falha em qualquer verificação (lint, teste, complexidade, duplicação, cobertura, segurança, mutação)
-- **THEN** o job `build` NÃO é executado
-- **THEN** o job `release` NÃO é executado
-- **THEN** nenhum binário é publicado
+- **WHEN** a última tag é `v1.2.0` e existe um commit com `BREAKING CHANGE:`
+- **THEN** a próxima versão SHALL ser `2.0.0`
 
-### Requirement: Publicar GitHub Release
-O workflow SHALL criar uma GitHub Release contendo todos os executáveis gerados como assets.
+#### Scenario: Correção gera versão patch
 
-#### Scenario: Release automática por tag
-- **WHEN** um push de tag no formato `v*` (ex: `v1.0.0`) é feito
-- **THEN** o workflow é disparado
-- **THEN** ao final, uma GitHub Release é criada com os binários
+- **WHEN** a última tag é `v1.2.0` e existe apenas um commit `fix: corrige carga`
+- **THEN** a próxima versão SHALL ser `1.2.1`
 
-#### Scenario: Release manual
-- **WHEN** o workflow é disparado manualmente via `workflow_dispatch`
-- **THEN** o comportamento é idêntico ao disparo por tag
+### Requirement: Release PR automática
 
-### Requirement: Nomear binários por plataforma
-Os artefatos gerados SHALL seguir a convenção de nomenclatura:
+Após um push em `main` que não seja um commit de release, o workflow SHALL criar ou atualizar uma pull request de release estável na branch `chore/release`, contendo a atualização de versão, a data de release e o `CHANGELOG.md`.
 
-- Linux: `b3-selic-pre-linux`
-- Windows: `b3-selic-pre-windows.exe`
-- macOS: `b3-selic-pre-macos`
+- A PR SHALL ter título `chore(release): vX.Y.Z`.
+- A PR SHALL ser atualizada quando novos commits forem integrados em `main`.
+- A PR SHALL ser integrada por Squash and Merge, nunca por push direto.
+- O secret `RELEASE_TOKEN` SHALL ser obrigatório para criar a PR de release e habilitar auto-merge.
+- Sem `RELEASE_TOKEN`, o workflow SHALL falhar com mensagem explícita antes de criar a PR.
 
-#### Scenario: Artefatos nomeados por plataforma
-- **WHEN** o build conclui em cada runner
-- **THEN** o artefato gerado tem o nome correspondente à plataforma
+#### Scenario: Primeira PR de release
 
-### Requirement: Incluir dependências de sistema no Linux
-O job Linux SHALL instalar Python 3.12 e Tk dentro do container de build, garantindo que o `tkinter` seja empacotado no executável.
+- **WHEN** um commit convencional é integrado em `main` sem tag para a próxima versão
+- **THEN** o workflow cria `chore/release` com a versão e o changelog atualizados
+- **THEN** o workflow abre uma PR para `main` com o título `chore(release): vX.Y.Z`
 
-#### Scenario: tkinter disponível no build Linux
-- **WHEN** o job `build-linux` executa no container Ubuntu 24.04
-- **THEN** `python3.12`, `python3.12-venv` e `python3.12-tk` são instalados a partir dos repositórios oficiais antes do PyInstaller
-- **THEN** o build usa o Python 3.12 instalado
-- **THEN** o PyInstaller consegue empacotar o tkinter
+#### Scenario: PR de release atualizada
 
-### Requirement: Compatibilidade do binário Linux com Ubuntu 24.04
-O executável Linux publicado SHALL ser construído em ambiente com glibc 2.39 ou inferior, para executar em Ubuntu 24.04 e distribuições mais recentes.
+- **WHEN** novos commits chegam em `main` enquanto a PR de release está aberta
+- **THEN** o workflow atualiza a branch `chore/release` e o corpo da PR com a nova versão e o changelog
 
-#### Scenario: Execução em Ubuntu 24.04
-- **WHEN** o usuário executa o binário `b3-selic-pre-linux` em Ubuntu 24.04
-- **THEN** o binário inicia sem erro de versão de `GLIBC`
-- **THEN** o `tkinter` carrega e a interface gráfica abre
+### Requirement: Release automática após merge da PR
 
-### Requirement: Incluir arquivo .desktop no release Linux
-O release do Linux SHALL incluir o arquivo `b3-selic-pre.desktop` como asset adicional.
+Quando o commit de release chega em `main`, o workflow SHALL executar o quality gate, construir os binários multiplataforma, criar a tag anotada `vX.Y.Z`, criar ou atualizar a branch `release/vX.Y.Z` no commit tagueado e publicar a GitHub Release.
 
-#### Scenario: Desktop file incluso
-- **WHEN** o job `release` é executado
-- **THEN** o asset `b3-selic-pre.desktop` é incluído entre os arquivos do release para Linux
+- A tag SHALL apontar para o commit de release em `main`.
+- A branch `release/vX.Y.Z` SHALL ser o histórico imutável daquela release.
+- A GitHub Release SHALL conter os binários de Linux, Windows e macOS e o arquivo `b3-selic-pre.desktop`.
+- O corpo da GitHub Release SHALL ser extraído da seção correspondente do `CHANGELOG.md`.
+- O workflow SHALL ser idempotente: se a tag já existir, não deve republicar a release.
 
-### Requirement: .spec versionado
-O projeto SHALL manter um arquivo `b3-selic-pre.spec` versionado na raiz, contendo toda a configuração do PyInstaller (hidden imports, add-data, flags, etc.).
+#### Scenario: Publicação após merge
 
-#### Scenario: Spec usado como fonte única de build
-- **WHEN** o workflow executa o PyInstaller
-- **THEN** ele utiliza `b3-selic-pre.spec` como entrada, não flags avulsas na linha de comando
+- **WHEN** o commit `chore(release): v1.3.0` está em `main` e a tag `v1.3.0` não existe
+- **THEN** o workflow executa o quality gate e o build
+- **THEN** cria a tag `v1.3.0` e a branch `release/v1.3.0`
+- **THEN** publica a GitHub Release com os binários e as notas do changelog
 
-### Requirement: CHANGELOG.md
-O projeto SHALL manter um arquivo `CHANGELOG.md` na raiz documentando as versões publicadas, seguindo o formato baseado em [Keep a Changelog](https://keepachangelog.com/).
+#### Scenario: Reexecução idempotente
 
-#### Scenario: CHANGELOG versionado
-- **WHEN** uma nova release é criada
-- **THEN** o `CHANGELOG.md` contém uma entrada para a versão correspondente antes do tag ser criado
+- **WHEN** o workflow é reexecutado e a tag `v1.3.0` já existe
+- **THEN** nenhum build ou publicação é executado
 
-### Requirement: Disparo do workflow
-O workflow SHALL ser disparado por push de tag `v*` OU por `workflow_dispatch` manual.
+### Requirement: Keep a Changelog gerado automaticamente
 
-#### Scenario: Disparo por tag
-- **WHEN** um push contém uma tag começando com `v`
-- **THEN** o workflow é iniciado
+O `CHANGELOG.md` SHALL seguir o formato Keep a Changelog e SHALL ser atualizado automaticamente pela automação de release.
+
+- A seção da versão SHALL usar o cabeçalho `## [X.Y.Z] - YYYY-MM-DD`.
+- Os commits SHALL ser agrupados em `Added`, `Changed`, `Fixed`, `Deprecated`, `Removed` e `Security`.
+- A seção `## [Unreleased]` SHALL ser preservada.
+- Os links de comparação `[Unreleased]` e `[X.Y.Z]` SHALL ser atualizados.
+
+#### Scenario: Changelog gerado a partir de commits
+
+- **WHEN** a próxima versão é `1.3.0` e existem commits `feat` e `fix`
+- **THEN** o `CHANGELOG.md` recebe `## [1.3.0] - YYYY-MM-DD`
+- **THEN** a feature aparece em `### Added` e a correção em `### Fixed`
+
+### Requirement: Histórico linear e sem push direto
+
+O repositório SHALL aceitar alterações em `main` somente por pull request integrada com Squash and Merge.
+
+- `main` SHALL ter histórico linear.
+- Merge commits, rebase merge e push direto em `main` SHALL ser bloqueados pela proteção de branch/ruleset.
+- Toda alteração SHALL partir de uma branch e ser integrada por PR.
+- A branch de release de histórico SHALL ser `release/vX.Y.Z`.
+
+#### Scenario: Push direto bloqueado
+
+- **WHEN** alguém tenta fazer push direto em `main`
+- **THEN** o repositório rejeita a atualização
+
+#### Scenario: Squash and Merge
+
+- **WHEN** uma PR é integrada
+- **THEN** apenas o método Squash and Merge é permitido
+- **THEN** um único commit convencional é criado em `main`
+
+### Requirement: Remoção do fluxo manual de release
+
+As skills manuais de versão, changelog e push de release SHALL ser removidas. A versão, o changelog, a tag e a release SHALL ser alterados somente pela automação.
+
+#### Scenario: Skills manuais ausentes
+
+- **WHEN** o repositório é inspecionado
+- **THEN** não existem skills `release-version`, `release-push` ou `changelog`
+- **THEN** a automação em `scripts/release_automation.py` é a fonte do fluxo de release
+
+### Requirement: Disparo do workflow de release
+
+O workflow de release SHALL ser disparado por push em `main` e por `workflow_dispatch` em `main`.
+
+#### Scenario: Disparo automático
+
+- **WHEN** uma PR é integrada em `main`
+- **THEN** o workflow de release é iniciado
 
 #### Scenario: Disparo manual
-- **WHEN** um usuário acessa a aba Actions do repositório e seleciona "Run workflow"
-- **THEN** o workflow é iniciado
+
+- **WHEN** um usuário executa o workflow manualmente em `main`
+- **THEN** o workflow executa a mesma lógica automática

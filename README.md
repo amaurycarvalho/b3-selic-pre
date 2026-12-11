@@ -191,6 +191,47 @@ make quality-gate
 Verificações individuais: `make complexity`, `make duplication`, `make mutation-check`,
 `make security`. Saiba mais em [Quality Gate](docs/adrs/ADR-002.md).
 
+### Contribuindo e release
+
+Toda alteração parte de uma branch e é integrada em `main` por pull request com
+**Squash and Merge**. Push direto em `main` é bloqueado e o histórico permanece
+linear.
+
+O título da PR vira o commit squash e deve seguir
+[Conventional Commits](https://www.conventionalcommits.org/), por exemplo
+`feat(ui): adiciona aba` ou `fix(tesouro): corrige status`. O tipo do commit
+define a próxima versão [Semantic Versioning](https://semver.org/): breaking
+change incrementa major, `feat` incrementa minor e os demais tipos incrementam
+patch.
+
+A autoria usa dois trailers distintos:
+
+- `Co-authored-by: Nome <email>` somente para coautores humanos;
+- `Assisted-by: <ferramenta-ou-agente>` para ferramentas e agentes de IA.
+
+Valide a mensagem localmente com:
+
+```bash
+.venv/bin/python3 -m scripts.check_commit_message --message "feat: minha mudança"
+```
+
+Após o merge em `main`, o workflow de release calcula a versão, atualiza o
+`CHANGELOG.md` no formato [Keep a Changelog](https://keepachangelog.com/) e abre
+a PR `chore(release): vX.Y.Z`. Quando essa PR é integrada, o CI constrói os
+binários, cria a tag `vX.Y.Z` e a branch histórica `release/vX.Y.Z`, e publica a
+GitHub Release. Não edite versão ou changelog manualmente.
+
+Para o fluxo automático de release, configure o secret `RELEASE_TOKEN`
+(fine-grained PAT com permissões de contents e pull-requests). Sem ele, o
+workflow de release falha antes de criar a PR.
+A proteção de `main` é aplicada uma única vez com:
+
+```bash
+./scripts/apply_repository_policy.sh
+```
+
+Detalhes em [ADR-003](docs/adrs/ADR-003.md).
+
 ### Mutation testing
 
 Garanta que tudo esteja instalado:

@@ -59,7 +59,7 @@ The `b3-selic-pre.spec` file SHALL be updated so that `Analysis` points to `src/
 
 ### Requirement: All consumers are updated
 
-Makefile, GitHub Actions workflows (`test.yml`, `release.yml`), README.md, `.gitignore`, and OpenSpec skills (`release-version`, `release-push`) SHALL be updated to reflect the new package structure and build process.
+Makefile, GitHub Actions workflows (`ci.yml`, `release.yml`), README.md, `.gitignore`, and `scripts/release_automation.py` SHALL be updated to reflect the new package structure and build process. Manual release skills (`release-version`, `release-push`) SHALL NOT exist.
 
 #### Scenario: `make test` passes
 
@@ -73,13 +73,13 @@ Makefile, GitHub Actions workflows (`test.yml`, `release.yml`), README.md, `.git
 
 #### Scenario: CI test workflow passes
 
-- **WHEN** pushing to the `main` branch
-- **THEN** the Lint and test workflow SHALL complete successfully
+- **WHEN** pushing to any branch
+- **THEN** the CI workflow SHALL complete successfully
 
 #### Scenario: CI release workflow builds all platforms
 
-- **WHEN** triggering a release via tag push or `workflow_dispatch`
-- **THEN** binaries for Linux, Windows, and macOS SHALL be produced and attached to the release
+- **WHEN** the automated release PR is merged into `main`
+- **THEN** binaries for Linux, Windows, and macOS SHALL be produced and attached to the `vX.Y.Z` release
 
 ### Requirement: Tests import from specific modules
 

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
+### Added
+
+- **ci:** automate release workflow (#1) ([1758fac](https://github.com/amaurycarvalho/b3-selic-pre/commit/1758facf5d99e4f18c6e10955eef8089f744a1a3))
+
+### Changed
+
+- migrate OpenSpec skills to .agents and update docs ([0b24de1](https://github.com/amaurycarvalho/b3-selic-pre/commit/0b24de105d64015e8d421a6212e2eab2d3ce8119))
+
+### Fixed
+
+- **ci:** configure git identity for release PR (#2) ([c3dcda4](https://github.com/amaurycarvalho/b3-selic-pre/commit/c3dcda406120ef65ffc24ec83de85372b4041b4e))
+
 ## [1.2.0] - 2026-10-30
 
 ### [add-btd-estoque-overlay](openspec/changes/archive/2026-10-30-add-btd-estoque-overlay/) Spike realizado em 2026-10-30: o dataset CKAN `estoque-do-tesouro-direto` tinha a maior data em `2026-08` (metadados atualizados em 2026-10-16), enquanto o Balanço do Tesouro Direto (BTD) de setembro já estava publicado em 2026-10-29 com o estoque de `2026-09`.
@@ -130,7 +144,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Manter a classificação existente: falhas de comunicação em uma linha, sem traceback; defeitos inesperados com traceback.
 - Não alterar comportamento visual, cache, TTL, clientes HTTP nem payloads.
 
-[Unreleased]: https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.2.0...HEAD
 [1.2.0]: https://github.com/amaurycarvalho/b3-selic-pre/releases/tag/v1.2.0
+
+[Unreleased]: https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/amaurycarvalho/b3-selic-pre/releases/tag/v1.3.0
 
 See [CHANGELOG Archive](CHANGELOG-ARCHIVE.md) for older releases.

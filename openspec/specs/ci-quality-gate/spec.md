@@ -62,6 +62,7 @@ O workflow `ci.yml` SHALL executar conjuntos distintos de jobs conforme o evento
 - Push em branch: `commit-lint` → `lint` → `test`.
 - Pull request para `main`: `commit-lint` → `quality-gate`.
 - `workflow_call` com `run_quality_gate: true`: `commit-lint` → `quality-gate`.
+- Push em `chore/release`: nenhum job é executado; a branch de release é validada apenas pelo evento de pull request.
 
 O job `test` SHALL depender de `lint`, e `quality-gate` SHALL depender de `commit-lint`.
 
@@ -70,6 +71,13 @@ O job `test` SHALL depender de `lint`, e `quality-gate` SHALL depender de `commi
 - **WHEN** um commit é enviado para uma branch
 - **THEN** executam apenas `commit-lint`, `lint` e `test`
 - **THEN** `quality-gate` não é executado
+
+#### Scenario: push na branch de release
+
+- **WHEN** a automação envia um commit para `chore/release`
+- **THEN** os jobs de push são ignorados
+- **THEN** a validação ocorre apenas pelo evento de pull request
+- **THEN** não há falha por checkout de uma branch já removida após o merge automático
 
 #### Scenario: pull request
 

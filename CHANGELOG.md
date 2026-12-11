@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-11
+
+### Fixed
+
+- **ci:** handle force-push in commit lint (#8) ([d80c362](https://github.com/amaurycarvalho/b3-selic-pre/commit/d80c3621ee8eb22bd865f0906808a8c8831efb87))
+
 ## [1.3.1] - 2026-12-11
 
 ### Changed
@@ -155,7 +161,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [1.3.0]: https://github.com/amaurycarvalho/b3-selic-pre/releases/tag/v1.3.0
 
-[Unreleased]: https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.3.1...HEAD
 [1.3.1]: https://github.com/amaurycarvalho/b3-selic-pre/releases/tag/v1.3.1
+
+[Unreleased]: https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/amaurycarvalho/b3-selic-pre/releases/tag/v1.3.2
 
 See [CHANGELOG Archive](CHANGELOG-ARCHIVE.md) for older releases.

@@ -22,10 +22,13 @@ O workflow `ci.yml` SHALL ser disparado em todo push de branch e em toda pull re
 
 O workflow `ci.yml` SHALL expor o trigger `workflow_call` para ser invocado como gate de qualidade pelo workflow de release.
 
+- A entrada `ref` SHALL permitir validar um commit específico.
+- A entrada `run_quality_gate` SHALL selecionar o quality gate completo no lugar dos checks de push.
+
 #### Scenario: workflow_call exposto
 
-- **WHEN** outro workflow define um job que referencia `uses: ./.github/workflows/ci.yml`
-- **THEN** o `ci.yml` é executado com todos os seus jobs na ordem definida
+- **WHEN** outro workflow define um job que referencia `uses: ./.github/workflows/ci.yml` com `run_quality_gate: true`
+- **THEN** o `ci.yml` executa `commit-lint` e `quality-gate` no commit informado
 - **THEN** o resultado (sucesso ou falha) é propagado ao workflow chamador
 
 ### Requirement: Validação de Conventional Commits e trailers
@@ -52,31 +55,42 @@ O workflow SHALL validar o título e o corpo da pull request, os commits da pull
 - **WHEN** um commit contém `Assisted-by: opencode`
 - **THEN** a validação passa
 
-### Requirement: Pipeline CI com jobs encadeados
+### Requirement: Jobs do CI por tipo de evento
 
-O workflow `ci.yml` SHALL executar os jobs `commit-lint`, `lint`, `test` e `quality-gate`, com `test` dependendo de `lint` e `quality-gate` dependendo de `test`.
+O workflow `ci.yml` SHALL executar conjuntos distintos de jobs conforme o evento:
 
-#### Scenario: commit-lint executa primeiro
+- Push em branch: `commit-lint` → `lint` → `test`.
+- Pull request para `main`: `commit-lint` → `quality-gate`.
+- `workflow_call` com `run_quality_gate: true`: `commit-lint` → `quality-gate`.
 
-- **WHEN** o workflow é disparado
-- **THEN** o job `commit-lint` valida títulos, corpos e commits
-- **THEN** falha em `commit-lint` impede a integração da pull request
+O job `test` SHALL depender de `lint`, e `quality-gate` SHALL depender de `commit-lint`.
 
-#### Scenario: lint executa após commit-lint
+#### Scenario: push em branch
 
-- **WHEN** o workflow é disparado
-- **THEN** o job `lint` executa `make install` e `make lint` em Python 3.12
-- **THEN** falha em `lint` impede a execução dos jobs subsequentes
+- **WHEN** um commit é enviado para uma branch
+- **THEN** executam apenas `commit-lint`, `lint` e `test`
+- **THEN** `quality-gate` não é executado
 
-#### Scenario: test executa após lint
+#### Scenario: pull request
 
-- **WHEN** o job `lint` conclui com sucesso
-- **THEN** o job `test` executa `make install` e `make test` em matrix Python 3.12 e 3.13
-- **THEN** falha em qualquer versão do `test` impede a execução de `quality-gate`
+- **WHEN** uma pull request é aberta ou atualizada contra `main`
+- **THEN** executam apenas `commit-lint` e `quality-gate`
+- **THEN** `lint` e `test` não são executados como jobs separados, pois já fazem parte de `make quality-gate`
 
-#### Scenario: quality-gate executa após test
+#### Scenario: chamada pelo release
 
-- **WHEN** o job `test` conclui com sucesso em todas as versões
+- **WHEN** o workflow de release chama `ci.yml` com `run_quality_gate: true` e um `ref`
+- **THEN** executam apenas `commit-lint` e `quality-gate` no commit informado
+- **THEN** `lint` e `test` não são executados como jobs separados
+
+#### Scenario: falha no commit-lint
+
+- **WHEN** o job `commit-lint` falha
+- **THEN** `quality-gate` não é executado e a pull request não pode ser integrada
+
+#### Scenario: quality-gate no pull request
+
+- **WHEN** o job `commit-lint` conclui com sucesso em uma pull request
 - **THEN** o job `quality-gate` executa `make install-quality-tools` e `make quality-gate` em matrix Python 3.12 e 3.13
 - **THEN** o job faz cache de `.venv` com key composta por SO + versão Python + hash de `pyproject.toml`
 - **THEN** os artefatos `coverage.xml` e `mutation_report.html` são enviados como artifacts do workflow

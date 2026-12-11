@@ -73,6 +73,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.detect.outputs.sha }}
+      run_quality_gate: true
 
   build:
     needs: [detect, ci]

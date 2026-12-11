@@ -12,6 +12,11 @@ on:
         required: false
         type: string
         default: ""
+      run_quality_gate:
+        description: Run the full quality gate instead of the push checks
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,7 +57,7 @@ jobs:
         run: python -m scripts.check_commit_message --range "$BEFORE_SHA..$AFTER_SHA"
 
   lint:
-    if: github.event_name != 'push' || github.event.deleted == false
+    if: github.event_name == 'push' && github.event.deleted == false && inputs.run_quality_gate != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -67,6 +72,7 @@ jobs:
         run: make lint
 
   test:
+    if: github.event_name == 'push' && github.event.deleted == false && inputs.run_quality_gate != true
     runs-on: ubuntu-latest
     needs: lint
     strategy:
@@ -85,8 +91,9 @@ jobs:
         run: make test
 
   quality-gate:
+    if: github.event_name == 'pull_request' || inputs.run_quality_gate == true
     runs-on: ubuntu-latest
-    needs: test
+    needs: commit-lint
     strategy:
       matrix:
         python-version: ["3.12", "3.13"]

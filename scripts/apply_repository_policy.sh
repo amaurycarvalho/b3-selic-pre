@@ -61,9 +61,6 @@ cat >"$PAYLOAD" <<'JSON'
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           { "context": "commit-lint" },
-          { "context": "lint" },
-          { "context": "test (3.12)" },
-          { "context": "test (3.13)" },
           { "context": "quality-gate (3.12)" },
           { "context": "quality-gate (3.13)" }
         ]

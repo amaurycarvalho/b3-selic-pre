@@ -44,6 +44,9 @@ O workflow SHALL validar o título e o corpo da pull request, os commits da pull
 - `Co-authored-by:` SHALL ser aceito somente para coautores humanos no formato `Nome <email>`.
 - Ferramentas e agentes de IA SHALL ser creditados com `Assisted-by:`, nunca com `Co-authored-by:`.
 - Commits de merge SHALL ser ignorados pela validação.
+- Quando o SHA anterior do push (`before`) não existe mais no repositório, como em force-push ou rebase, a validação SHALL recair sobre o commit de destino (`after`) em vez de falhar por faixa de revisão inválida.
+- Quando o SHA anterior é a referência nula (todos os zeros) em um push inicial de branch, a validação SHALL recair sobre o commit de destino (`after`).
+- O commit de destino (`after`) SHALL ser validado nesses casos, sem pular a validação da nova ponta.
 
 #### Scenario: Commit convencional aceito
 
@@ -59,6 +62,17 @@ O workflow SHALL validar o título e o corpo da pull request, os commits da pull
 
 - **WHEN** um commit contém `Assisted-by: opencode`
 - **THEN** a validação passa
+
+#### Scenario: Force-push ou rebase
+
+- **WHEN** um push reescreve a história e o SHA anterior (`before`) não existe mais no repositório
+- **THEN** o workflow valida a mensagem do commit de destino (`after`)
+- **THEN** o commit-lint não falha por faixa de revisão inválida
+
+#### Scenario: Push inicial de branch
+
+- **WHEN** o SHA anterior é a referência nula (todos os zeros)
+- **THEN** o workflow valida a mensagem do commit de destino (`after`)
 
 ### Requirement: Jobs do CI por tipo de evento
 

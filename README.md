@@ -1,6 +1,6 @@
 # b3-selic-pre
 
-Curva de juros (taxa referencial SELIC) conforme a B3.
+Apresenta a curva futura de juros (taxa referencial SELIC) conforme a B3, movimentos do mercado do Tesouro Direto, curva do Dólar e Ouro, inflação monetária (indice agregado M2) e o nível das Reservas Internacionais.
 
 [![Spec-Driven Development](https://img.shields.io/badge/SDD-OpenSpec-yellow)](openspec/specs/project-constitution/spec.md)
 

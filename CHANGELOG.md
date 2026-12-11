@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **ci:** configure git identity for release PR (#2) ([c3dcda4](https://github.com/amaurycarvalho/b3-selic-pre/commit/c3dcda406120ef65ffc24ec83de85372b4041b4e))
+- **ci:** allow GitHub bot coauthor on release commits (#4) ([e3db85e](https://github.com/amaurycarvalho/b3-selic-pre/commit/e3db85ec66bcb92578bf776b55f46ba0abefc651))
 
 ## [1.2.0] - 2026-10-30
 

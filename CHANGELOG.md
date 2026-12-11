@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-11
+
+### Changed
+
+- **workflows:** skip CI on release automation branches (#6) ([af257ab](https://github.com/amaurycarvalho/b3-selic-pre/commit/af257ab145b7a2cdc8f0170207e1ff3226c92aa5))
+
 ## [1.3.0] - 2026-12-11
 
 ### Added
@@ -147,7 +153,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [1.2.0]: https://github.com/amaurycarvalho/b3-selic-pre/releases/tag/v1.2.0
 
-[Unreleased]: https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.3.0...HEAD
 [1.3.0]: https://github.com/amaurycarvalho/b3-selic-pre/releases/tag/v1.3.0
+
+[Unreleased]: https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/amaurycarvalho/b3-selic-pre/releases/tag/v1.3.1
 
 See [CHANGELOG Archive](CHANGELOG-ARCHIVE.md) for older releases.

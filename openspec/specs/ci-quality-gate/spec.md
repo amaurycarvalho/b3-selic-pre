@@ -1,17 +1,22 @@
 ## Purpose
 
-Definir o workflow de CI do projeto como um quality gate reutilizável, executado em todas as branches e pull requests, com validação de commits convencionais, lint, testes, complexidade, duplicação, cobertura, segurança e mutation check antes de releases.
+Definir o workflow de CI do projeto como um quality gate reutilizável, executado nos pushes das branches de desenvolvimento e em pull requests para `main`, com exclusão das branches de automação de release, e com validação de commits convencionais, lint, testes, complexidade, duplicação, cobertura, segurança e mutation check antes de releases.
 
 ## Requirements
 
-### Requirement: CI executa em todas as branches
+### Requirement: CI executa em pushes de branches de desenvolvimento
 
-O workflow `ci.yml` SHALL ser disparado em todo push de branch e em toda pull request direcionada a `main`.
+O workflow `ci.yml` SHALL ser disparado em todo push de branch, exceto `chore/release` e `release/v*`, e em toda pull request direcionada a `main`.
 
-#### Scenario: Push em qualquer branch
+#### Scenario: Push em branch de desenvolvimento
 
-- **WHEN** um commit é enviado para qualquer branch do repositório
+- **WHEN** um commit é enviado para uma branch que não seja `chore/release` ou `release/v*`
 - **THEN** o workflow de CI é iniciado
+
+#### Scenario: Push em branch de automação de release
+
+- **WHEN** um commit é enviado para `chore/release` ou `release/v*`
+- **THEN** o workflow de CI não é iniciado
 
 #### Scenario: Pull request para main
 
@@ -62,21 +67,21 @@ O workflow `ci.yml` SHALL executar conjuntos distintos de jobs conforme o evento
 - Push em branch: `commit-lint` → `lint` → `test`.
 - Pull request para `main`: `commit-lint` → `quality-gate`.
 - `workflow_call` com `run_quality_gate: true`: `commit-lint` → `quality-gate`.
-- Push em `chore/release`: nenhum job é executado; a branch de release é validada apenas pelo evento de pull request.
+- Push em `chore/release` ou `release/v*`: o workflow não é iniciado; a PR de `chore/release` é validada pelo evento de pull request, e `release/v*` é criada a partir de um commit já validado em `main`.
 
 O job `test` SHALL depender de `lint`, e `quality-gate` SHALL depender de `commit-lint`.
 
-#### Scenario: push em branch
+#### Scenario: push em branch de desenvolvimento
 
-- **WHEN** um commit é enviado para uma branch
+- **WHEN** um commit é enviado para uma branch de desenvolvimento
 - **THEN** executam apenas `commit-lint`, `lint` e `test`
 - **THEN** `quality-gate` não é executado
 
-#### Scenario: push na branch de release
+#### Scenario: push nas branches de automação de release
 
-- **WHEN** a automação envia um commit para `chore/release`
-- **THEN** os jobs de push são ignorados
-- **THEN** a validação ocorre apenas pelo evento de pull request
+- **WHEN** a automação envia um commit para `chore/release` ou `release/v*`
+- **THEN** o workflow de CI não é iniciado
+- **THEN** a PR de `chore/release` é validada apenas pelo evento de pull request
 - **THEN** não há falha por checkout de uma branch já removida após o merge automático
 
 #### Scenario: pull request

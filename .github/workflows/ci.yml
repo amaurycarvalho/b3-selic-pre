@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches-ignore:
+      - chore/release
+      - "release/v*"
   pull_request:
     branches: [main]
   workflow_call:

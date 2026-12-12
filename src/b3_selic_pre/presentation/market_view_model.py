@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
+from b3_selic_pre.application.market.provenance import extraction_time
+
 ATIVO_AMBOS = "ambos"
 STATUS_INFO = "info"
 STATUS_WARNING = "warning"
@@ -155,7 +157,7 @@ def _status_text(
     stale_hours: float | None,
     source_errors: tuple[str, ...] = (),
 ) -> str:
-    extracted = payload.get("extraido_em") or "-"
+    extracted = extraction_time(payload)
     origin = payload.get("origem") or "-"
     text = f"Fonte: {origin} • Extração: {extracted}"
     if stale_hours is not None:

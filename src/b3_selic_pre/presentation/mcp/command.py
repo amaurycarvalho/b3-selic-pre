@@ -33,6 +33,7 @@ def run_mcp_command(
     tesouro_cache_factory: object | None = None,
     market_services: object | None = None,
     reserves_services: object | None = None,
+    m2_services: object | None = None,
     calendar_services: object | None = None,
 ) -> int:
     """Prepare data when requested and run the MCP stdio server."""
@@ -74,6 +75,7 @@ def run_mcp_command(
         tesouro_cache_factory=tesouro_cache_factory,
         market_services=market_services,
         reserves_services=reserves_services,
+        m2_services=m2_services,
         holiday_cache=getattr(calendar_services, "cache", None),
         calendar_service=calendar,
     ).run()

@@ -13,6 +13,7 @@ from b3_selic_pre.presentation.gui.about_tab import AboutTab
 from b3_selic_pre.presentation.gui.dependencies import GuiDependencies
 from b3_selic_pre.presentation.gui.feriados_tab import FeriadosTab
 from b3_selic_pre.presentation.gui.market_tab import CambioOuroTab
+from b3_selic_pre.presentation.gui.monetario_tab import MonetarioTab
 from b3_selic_pre.presentation.gui.selic_pre_tab import SelicPreTab
 from b3_selic_pre.presentation.gui.startup import SETTLE_MS, StartupShield
 from b3_selic_pre.presentation.gui.tesouro_tab import TesouroDiretoTab
@@ -27,6 +28,7 @@ TabFactory = Callable[[Widget], Any]
 SELIC_TAB_ID = "selic-pre"
 TESOURO_TAB_ID = "tesouro-direto"
 CAMBIO_TAB_ID = "cambio-ouro"
+MONETARIO_TAB_ID = "monetario"
 FERIADOS_TAB_ID = "feriados"
 SOBRE_TAB_ID = "sobre"
 
@@ -55,6 +57,7 @@ class AppShell(WindowMixin):
         self.selic_pre_tab: SelicPreTab | None = None
         self.tesouro_tab: TesouroDiretoTab | None = None
         self.cambio_tab: CambioOuroTab | None = None
+        self.monetario_tab: MonetarioTab | None = None
         self.feriados_tab: FeriadosTab | None = None
         self.about_tab: AboutTab | None = None
         self.registry = LazyTabRegistry()
@@ -110,6 +113,9 @@ class AppShell(WindowMixin):
             CAMBIO_TAB_ID, "Câmbio e Reserva", self._build_cambio
         )
         self.register_tab(
+            MONETARIO_TAB_ID, "Monetário", self._build_monetario
+        )
+        self.register_tab(
             FERIADOS_TAB_ID, "Feriados", self._build_feriados
         )
         self.register_tab(SOBRE_TAB_ID, "Sobre", self._build_sobre)
@@ -163,6 +169,16 @@ class AppShell(WindowMixin):
             icons=self.icons,
         )
         self.cambio_tab = tab
+        return tab
+
+    def _build_monetario(self: AppShell, frame: Widget) -> MonetarioTab:
+        tab = MonetarioTab(
+            frame,
+            root=self.root,
+            dependencies=self.deps,
+            icons=self.icons,
+        )
+        self.monetario_tab = tab
         return tab
 
     def _build_feriados(self: AppShell, frame: Widget) -> FeriadosTab:

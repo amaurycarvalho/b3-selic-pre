@@ -97,6 +97,15 @@ _JANELA_RESERVAS = {
     "enum": ["12m", "3a"],
     "description": "Janela de reservas (padrão: 12m).",
 }
+_JANELA_M2 = {
+    "type": "string",
+    "enum": ["6m", "1a", "3a", "5a", "10a"],
+    "description": "Janela do M2 (padrão: 1a).",
+}
+_BASE100 = {
+    "type": "boolean",
+    "description": "Normaliza a série para 100 no primeiro ponto da janela.",
+}
 _ANO = {
     "type": "integer",
     "minimum": 1900,
@@ -358,6 +367,54 @@ TOOL_DEFINITIONS: list[dict[str, object]] = [
                 "fim": _FIM,
                 "janela": _JANELA_RESERVAS,
                 "formato": _FORMATO,
+            }
+        ),
+        "annotations": dict(_READ_ONLY),
+    },
+    {
+        "name": "m2_serie",
+        "title": "Série do agregado M2",
+        "description": (
+            "Consulta a série mensal do agregado M2 (BCB SGS 27810 e "
+            "27842) apenas no cache local, com filtros de janela, "
+            "proveniência por item, base 100 e paginação."
+        ),
+        "inputSchema": _schema(
+            {
+                "inicio": _INICIO,
+                "fim": _FIM,
+                "janela": _JANELA_M2,
+                "base100": _BASE100,
+                "cursor": _CURSOR,
+                "limite": _LIMITE,
+            }
+        ),
+        "annotations": dict(_READ_ONLY),
+    },
+    {
+        "name": "m2_indicadores",
+        "title": "Indicadores do M2",
+        "description": (
+            "Devolve nível em R$ trilhões, variação mensal, variação de "
+            "12 meses e acumulado da janela, lendo apenas o cache local."
+        ),
+        "inputSchema": _schema({"janela": _JANELA_M2}),
+        "annotations": dict(_READ_ONLY),
+    },
+    {
+        "name": "m2_exportar",
+        "title": "Exportar M2",
+        "description": (
+            "Devolve o conteúdo CSV ou JSON da série do M2 e dos "
+            "indicadores, sem gravar arquivos e lendo apenas o cache local."
+        ),
+        "inputSchema": _schema(
+            {
+                "inicio": _INICIO,
+                "fim": _FIM,
+                "janela": _JANELA_M2,
+                "formato": _FORMATO,
+                "base100": _BASE100,
             }
         ),
         "annotations": dict(_READ_ONLY),

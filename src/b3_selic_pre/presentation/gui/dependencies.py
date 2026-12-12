@@ -67,6 +67,7 @@ class GuiDependencies:
     tesouro_btd: Any = None
     market_services: Any = None
     reserves_services: Any = None
+    m2_services: Any = None
     calendar_service: Any = None
     holiday_cache: Any = None
     initial_date: Callable[[], str] = _default_initial_date

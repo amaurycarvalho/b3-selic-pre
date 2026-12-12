@@ -127,6 +127,7 @@ def _calendar_services() -> object:
 
 
 def _run_mcp(args: argparse.Namespace, settings: Settings) -> int:
+    from b3_selic_pre.infrastructure.m2 import build_m2_services
     from b3_selic_pre.infrastructure.market import build_market_services
     from b3_selic_pre.infrastructure.reserves import build_reserves_services
     from b3_selic_pre.presentation.mcp.command import run_mcp_command
@@ -144,6 +145,7 @@ def _run_mcp(args: argparse.Namespace, settings: Settings) -> int:
         ),
         market_services=build_market_services(calendar=calendar.service),
         reserves_services=build_reserves_services(calendar=calendar.service),
+        m2_services=build_m2_services(calendar=calendar.service),
         calendar_services=calendar,
     )
 
@@ -187,6 +189,12 @@ def _dispatch_reservas(args: argparse.Namespace) -> int:
     )
 
 
+def _dispatch_m2(args: argparse.Namespace) -> int:
+    from b3_selic_pre.infrastructure.m2 import build_m2_services
+    services = build_m2_services(calendar=_calendar_services().service)
+    return cli_commands.m2(args, cli_commands.m2_controller(services))
+
+
 def _dispatch_feriados(args: argparse.Namespace) -> int:
     from b3_selic_pre.presentation.cli_feriados import feriados
 
@@ -228,6 +236,8 @@ def _dispatch_other(
         return _dispatch_mercado(args)
     if args.comando == "reservas":
         return _dispatch_reservas(args)
+    if args.comando == "m2":
+        return _dispatch_m2(args)
     if args.comando == "feriados":
         return _dispatch_feriados(args)
     if args.comando == "mcp":

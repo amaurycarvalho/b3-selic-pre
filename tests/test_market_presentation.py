@@ -335,6 +335,51 @@ def test_view_model_status_and_stale_badge():
     assert view.available_assets == (ATIVO_USD,)
 
 
+def test_view_model_status_uses_latest_series_extraction_time():
+    payload = {
+        "janela": {"inicio": "2026-01-01", "fim": "2026-10-30"},
+        "series": {
+            ATIVO_USD: {
+                "extraido_em": "2026-10-30T12:00:00+00:00",
+                "itens": [{"data": "2026-10-30", "valor": 5.0}],
+            },
+            ATIVO_OURO: {
+                "extraido_em": "2026-10-30T13:00:00+00:00",
+                "itens": [{"data": "2026-10-30", "valor": 300.0}],
+            },
+        },
+        "previsao": {},
+        "indicadores": {},
+        "origem": "Fontes de mercado",
+        "gerado_em": "2026-10-30T14:00:00",
+    }
+
+    view = build_view_model(payload)
+
+    assert "Extração: 2026-10-30T13:00:00+00:00" in view.status_text
+    assert "Extração: -" not in view.status_text
+
+
+def test_view_model_status_falls_back_to_generated_time():
+    payload = {
+        "janela": {"inicio": "2026-01-01", "fim": "2026-10-30"},
+        "series": {
+            ATIVO_USD: {
+                "itens": [{"data": "2026-10-30", "valor": 5.0}],
+            }
+        },
+        "previsao": {},
+        "indicadores": {},
+        "origem": "Fontes de mercado",
+        "gerado_em": "2026-10-30T14:00:00",
+    }
+
+    view = build_view_model(payload)
+
+    assert "Extração: 2026-10-30T14:00:00" in view.status_text
+    assert "Extração: -" not in view.status_text
+
+
 def test_view_model_empty_and_options():
     view = build_view_model({"series": {}, "previsao": {}})
     options = MarketOptions()
@@ -484,6 +529,7 @@ def test_shell_registers_cambio_between_tesouro_and_sobre():
         "SELIC Pré",
         "Tesouro Direto",
         "Câmbio e Reserva",
+        "Monetário",
         "Feriados",
         "Sobre",
     ]

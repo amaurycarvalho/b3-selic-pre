@@ -16,6 +16,7 @@ from b3_selic_pre.infrastructure.desktop import (
 )
 from b3_selic_pre.infrastructure.links import open_directory, open_url
 from b3_selic_pre.infrastructure.logging_setup import configure_logging, log_dir
+from b3_selic_pre.infrastructure.m2 import build_m2_services
 from b3_selic_pre.infrastructure.market import build_market_services
 from b3_selic_pre.infrastructure.release_check import fetch_latest_version
 from b3_selic_pre.infrastructure.reserves import build_reserves_services
@@ -94,6 +95,7 @@ def launch_gui(
         reserves_services=build_reserves_services(
             calendar=calendar.service
         ),
+        m2_services=build_m2_services(calendar=calendar.service),
         calendar_service=calendar.service,
         holiday_cache=calendar.cache,
         initial_date=lambda: _initial_date(calendar.service),
@@ -106,6 +108,8 @@ def launch_gui(
             app.tesouro_tab.close()
         if getattr(app, "cambio_tab", None) is not None:
             app.cambio_tab.close()
+        if getattr(app, "monetario_tab", None) is not None:
+            app.monetario_tab.close()
         if getattr(app, "feriados_tab", None) is not None:
             app.feriados_tab.close()
         root.quit()

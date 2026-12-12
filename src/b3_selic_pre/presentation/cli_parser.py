@@ -15,6 +15,7 @@ SUBCOMMANDS = (
     "tesouro-estoque",
     "mercado",
     "reservas",
+    "m2",
     "feriados",
     "mcp",
     "gui",
@@ -26,6 +27,7 @@ ATIVOS = ("usd", "ouro", "ambos")
 RESOLUCOES = ("auto", "dia", "semana", "mes")
 FORMATOS = ("csv", "json")
 JANELAS_RESERVAS = ("12m", "3a")
+JANELAS_M2 = ("6m", "1a", "3a", "5a", "10a")
 
 
 def _add_data_options(parser: argparse.ArgumentParser) -> None:
@@ -316,6 +318,47 @@ def build_parser() -> argparse.ArgumentParser:
     reservas.add_argument(
         "--atualizar", action="store_true",
         help="Atualiza a série antes de emitir a saída.",
+    )
+
+    m2 = subparsers.add_parser(
+        "m2",
+        help="Consulta ou exporta o agregado monetário M2 do BCB.",
+    )
+    m2.add_argument(
+        "--inicio", default=None,
+        help="Data inicial no formato AAAA-MM-DD.",
+    )
+    m2.add_argument(
+        "--fim", default=None,
+        help="Data final no formato AAAA-MM-DD.",
+    )
+    m2.add_argument(
+        "--janela", choices=JANELAS_M2, default="1a",
+        help="Janela de exibição (padrão: 1a).",
+    )
+    m2.add_argument(
+        "--formato", choices=FORMATOS, default="csv",
+        help="Formato de saída (padrão: csv).",
+    )
+    m2.add_argument(
+        "--indicadores", action="store_true",
+        help="Inclui os indicadores no payload JSON.",
+    )
+    m2.add_argument(
+        "--base-100", dest="base100", action="store_true",
+        help="Normaliza a série para 100 no primeiro ponto da janela.",
+    )
+    m2.add_argument(
+        "--saida", default=None,
+        help="Arquivo ou diretório de destino; omitido imprime no stdout.",
+    )
+    m2.add_argument(
+        "--no-cache", action="store_true",
+        help="Recarrega a janela retida mesmo com cache válido.",
+    )
+    m2.add_argument(
+        "--atualizar", action="store_true",
+        help="Atualiza as séries antes de emitir a saída.",
     )
 
     feriados = subparsers.add_parser(

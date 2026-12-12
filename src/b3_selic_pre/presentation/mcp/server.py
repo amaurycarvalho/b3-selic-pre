@@ -25,6 +25,7 @@ class McpServer:
         tesouro_cache_factory: object | None = None,
         market_services: object | None = None,
         reserves_services: object | None = None,
+        m2_services: object | None = None,
         holiday_cache: object | None = None,
         calendar_service: object | None = None,
     ) -> None:
@@ -36,6 +37,7 @@ class McpServer:
             tesouro_cache_factory=tesouro_cache_factory,
             market_services=market_services,
             reserves_services=reserves_services,
+            m2_services=m2_services,
             holiday_cache=holiday_cache,
             calendar_service=calendar_service,
         )
@@ -203,6 +205,8 @@ def serve(
     tesouro_cache: object | None = None,
     tesouro_cache_factory: object | None = None,
     market_services: object | None = None,
+    reserves_services: object | None = None,
+    m2_services: object | None = None,
     holiday_cache: object | None = None,
     calendar_service: object | None = None,
 ) -> int:
@@ -213,6 +217,8 @@ def serve(
         tesouro_cache=tesouro_cache,
         tesouro_cache_factory=tesouro_cache_factory,
         market_services=market_services,
+        reserves_services=reserves_services,
+        m2_services=m2_services,
         holiday_cache=holiday_cache,
         calendar_service=calendar_service,
     ).run()

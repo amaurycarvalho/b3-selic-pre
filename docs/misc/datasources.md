@@ -7,9 +7,9 @@ Documentação das URLs, APIs e demais fontes externas consultadas pela aplicaç
 
 Esta avaliação cobre todo acesso de rede realizado pela aplicação. O código-fonte
 não usa SDKs, bibliotecas HTTP de terceiros nem serviços de telemetria: as fontes
-externas são dois endpoints do portal de derivativos da B3 e a API CKAN do Tesouro
-Transparente, acessados via `urllib.request` em
-`src/b3_selic_pre/infrastructure/`.
+externas são endpoints públicos da B3, do Tesouro Transparente, do Banco Central
+(BCB SGS e Focus), da ANBIMA e do Yahoo Finance, acessados via `urllib.request`
+em `src/b3_selic_pre/infrastructure/`.
 
 | Fonte | Base URL | Uso | Autenticação |
 | --- | --- | --- | --- |
@@ -17,6 +17,12 @@ Transparente, acessados via `urllib.request` em
 | B3 `GetDownloadFile` | `https://sistemaswebb3-derivativos.b3.com.br/` | Fonte primária para datas passadas (CSV) | Nenhuma |
 | Tesouro CKAN | `https://www.tesourotransparente.gov.br/ckan` | Descoberta dos datasets e das URLs dos CSVs | Nenhuma |
 | Tesouro CSV | URL retornada pelo CKAN | Vendas, resgates e estoque do Tesouro Direto | Nenhuma |
+| Tesouro BTD | `https://www.tesourotransparente.gov.br/publicacoes/` | Publicação BTD (XLSX) para sobrepor estoque mais recente | Nenhuma |
+| B3 BDI | `https://arquivos.b3.com.br/bdi/table/` | Câmbio oficial (`HistoricalExchange`) e futuros DOL (`HistoricalPrice`) | Nenhuma |
+| BCB SGS | `https://api.bcb.gov.br/dados/serie/bcdata.sgs.{codigo}/dados` | Dólar (1), reservas internacionais (13621) e M2 (27810, fallback 27842) | Nenhuma |
+| BCB Focus | `https://olinda.bcb.gov.br/olinda/servico/Expectativas/` | Expectativas anuais de câmbio (`ExpectativasMercadoAnuais`) | Nenhuma |
+| Yahoo Finance | `https://query1.finance.yahoo.com/v8/finance/chart/GC=F` | Série XAU/USD do ouro para derivar R$/g | Nenhuma |
+| ANBIMA | `https://www.anbima.com.br/feriados/fer_nacionais/{ano}.asp` | Calendário de feriados nacionais | Nenhuma |
 
 Páginas do GitHub (releases, repositório) e a página pública de taxas da B3
 citadas no `README.md` são apenas referências para o usuário; não são acessadas
@@ -186,6 +192,29 @@ gerar mensagem amigável na CLI e log em linha única:
 Erros de dados (`ValueError`/`TypeError`) representam resposta fora do contrato e
 seguem o fluxo de erro da aplicação, sem retry.
 
+## Fontes de mercado, reservas, M2 e feriados
+
+- **Dólar:** BCB SGS 1 é a série oficial de referência; a B3 fornece câmbio
+  oficial (`HistoricalExchange`) e futuros DOL (`HistoricalPrice`, normalizados
+  de BRL por USD 1.000 para BRL/USD) como fonte complementar. O BCB Focus fornece
+  medianas anuais para o cenário e os sinais de política cambial.
+- **Ouro:** o preço XAU/USD vem do contrato futuro `GC=F` do Yahoo Finance e é
+  convertido para R$/g usando `XAU/USD × USD/BRL / 31,1034768`. Em falha de rede,
+  o adaptador registra aviso e retorna série vazia, permitindo fallback para o
+  último valor válido em cache.
+- **Reservas internacionais:** BCB SGS 13621, conceito de liquidez, em US$
+  milhões, com janela retida de três anos e indicadores determinísticos de
+  direção.
+- **M2:** BCB SGS 27810 como fonte primária e BCB SGS 27842 como fallback,
+  armazenados em milhares de reais e apresentados em R$ trilhões. A série é
+  mensal e usa janelas de 6 meses a 10 anos.
+- **Feriados:** página HTML anual da ANBIMA; o parser extrai feriados nacionais e
+  recessos e mantém cache por ano com fallback para o cache anterior.
+- **Mercado, reservas e M2** compartilham o cache bruto por fonte/data em
+  `$XDG_CACHE_HOME/b3-selic-pre/market/raw/` e artefatos pré-calculados em
+  `$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/`. Todos os clients usam
+  timeout, retry transitório com backoff e erros de fonte explícitos.
+
 ## Tesouro Transparente (CKAN)
 
 ### Descoberta
@@ -197,6 +226,11 @@ GET https://www.tesourotransparente.gov.br/ckan/api/3/action/package_show?id=<da
 A resposta JSON deve ter `success: true` e um objeto `result`. O sistema não
 interpreta HTML nem consome PDFs de metadados. Resposta inválida, `success`
 falso, recurso ausente ou recurso ambíguo gera `TesouroDataError`.
+
+Além do CKAN, a publicação **Balanço do Tesouro Direto (BTD)** é consultada na
+página de publicações do Tesouro Transparente para localizar o XLSX mais recente
+e complementar o estoque com meses posteriores ao CKAN, sem sobrescrever meses
+já existentes.
 
 ### Datasets e recursos
 

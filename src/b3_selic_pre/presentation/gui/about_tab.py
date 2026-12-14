@@ -21,14 +21,26 @@ ABOUT_SECTIONS = (
     (
         "Aplicação",
         (
-            "O b3-selic-pre consulta a curva de juros SELIC Pré da B3 e os "
-            "datasets do Tesouro Direto. Oferece interface gráfica, linha de "
-            "comando e servidor MCP somente leitura."
+            "O b3-selic-pre reúne dados do mercado brasileiro em um só "
+            "aplicativo: curva SELIC Pré da B3, Tesouro Direto, dólar e ouro, "
+            "reservas internacionais, agregado monetário M2 e calendário de "
+            "feriados. Oferece interface gráfica, linha de comando e servidor "
+            "MCP somente leitura."
         ),
     ),
     (
         FEATURES_TITLE,
         features_text(),
+    ),
+    (
+        "Interface gráfica",
+        (
+            "Abas: SELIC Pré (curva, evolução, 3D e análise), Tesouro Direto "
+            "(Visão geral, Estoque e Apetite do mercado), Câmbio e Reserva "
+            "(Dólar e Ouro e Reservas Internacionais), Monetário (M2), "
+            "Feriados e Sobre. As abas carregam o cache local na primeira "
+            "exibição e têm atualização própria."
+        ),
     ),
     (
         "Linha de comando",
@@ -37,42 +49,47 @@ ABOUT_SECTIONS = (
             "  b3-selic-pre <comando> [opções]\n\n"
             "Comandos:\n"
             "  consultar --data AAAA-MM-DD --curva curta|longa|ambas\n"
-            "    Consulta a curva da data; --curva escolhe a visualização.\n"
-            "  atualizar --data AAAA-MM-DD\n"
-            "    Carrega a evolução da curva e imprime a análise.\n"
+            "    Consulta a curva da data.\n"
+            "  atualizar --data AAAA-MM-DD [--silencioso]\n"
+            "    Carrega evolução e imprime a análise.\n"
             "  exportar --curva curta|longa|ambas --analise --log --saida DIR\n"
-            "    Exporta curvas, análise e/ou log para o diretório indicado.\n"
-            "  tesouro --titulo T --inicio AAAA-MM-DD --fim AAAA-MM-DD "
-            "--agregar --json --no-cache --saida DIR\n"
-            "    Consulta vendas do Tesouro com filtros e exportação.\n"
-            "  tesouro-resgates --tipo recompra|cupom|vencimento [filtros]\n"
-            "    Consulta recompras, cupons e vencimentos.\n"
-            "  tesouro-estoque --mes AAAA-MM [filtros]\n"
-            "    Consulta o estoque mensal do Tesouro.\n"
+            "    Exporta curvas, análise e/ou log.\n"
+            "  tesouro / tesouro-resgates / tesouro-estoque [filtros]\n"
+            "    Consultam vendas, resgates e estoque do Tesouro Direto.\n"
+            "  mercado [--ativo usd|ouro|ambos] [--prever] [--formato csv|json]\n"
+            "    Consulta ou exporta dólar e ouro.\n"
+            "  reservas [--janela 12m|3a] [--indicadores] [--formato csv|json]\n"
+            "    Consulta ou exporta reservas internacionais.\n"
+            "  m2 [--janela 6m|1a|3a|5a|10a] [--base-100] [--indicadores]\n"
+            "    Consulta ou exporta o agregado monetário M2.\n"
+            "  feriados [--ano AAAA] [--data AAAA-MM-DD] [--formato csv|json]\n"
+            "    Lista, consulta ou exporta o calendário de feriados.\n"
+            "  mcp [--atualizar] [--data AAAA-MM-DD]\n"
+            "    Inicia o servidor MCP via stdio.\n"
             "  gui\n"
             "    Abre a interface gráfica (padrão sem argumentos).\n"
             "  criar-atalho\n"
             "    Cria o atalho no desktop.\n\n"
             "Parâmetros comuns:\n"
-            "  --data AAAA-MM-DD: data de referência da consulta.\n"
-            "  --curva curta|longa|ambas: modo de visualização da curva.\n"
-            "  --no-cache: ignora o cache local e busca a fonte.\n"
-            "  --saida DIR: grava a saída em arquivos no diretório.\n"
-            "  --json: emite JSON em vez de CSV nos comandos do Tesouro."
+            "  --data AAAA-MM-DD, --no-cache, --saida DIR e --json\n"
+            "    conforme o comando; consulte docs/misc/cli.md."
         ),
     ),
     (
         "Servidor MCP",
         (
-            "O MCP (Model Context Protocol) é um protocolo para agentes e "
-            "ferramentas externas consultarem dados da aplicação via stdio. "
-            "O servidor é somente leitura, usa o cache local e não acessa a "
-            "rede nem grava estado durante o atendimento.\n\n"
+            "O MCP (Model Context Protocol) permite que agentes e ferramentas "
+            "externas consultem os dados da aplicação via stdio. O servidor é "
+            "somente leitura, usa o cache local e não acessa a rede nem grava "
+            "estado durante o atendimento.\n\n"
             "Tools disponibilizadas:\n"
             "  data_referencia, consultar_curva, exportar_curva_curta, "
             "exportar_curva_longa, analise, evolucao, estatisticas, "
-            "listar_datas, tesouro_vendas, tesouro_resgates e "
-            "tesouro_estoque.\n\n"
+            "listar_datas, tesouro_vendas, tesouro_resgates, tesouro_estoque, "
+            "mercado_serie, mercado_previsao, mercado_indicadores, "
+            "mercado_exportar, reservas_serie, reservas_indicadores, "
+            "reservas_exportar, m2_serie, m2_indicadores, m2_exportar, "
+            "feriados_listar, feriados_consultar e feriados_exportar.\n\n"
             "Sintaxe:\n"
             "  b3-selic-pre mcp\n"
             "    Inicia o servidor usando o cache existente.\n"
@@ -83,7 +100,6 @@ ABOUT_SECTIONS = (
         ),
     ),
 )
-
 
 class AboutTab(AboutMixin):
     """Reaproveita o conteúdo do diálogo Sobre dentro de uma aba."""

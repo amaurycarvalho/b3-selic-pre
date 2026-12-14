@@ -4,10 +4,11 @@ Curva de juros (taxa referencial SELIC) conforme a B3.
 
 ## Interface gráfica
 
-A janela principal exibe um notebook de nível superior com as abas `SELIC Pré`
-e `Tesouro Direto`, nesta ordem. `SELIC Pré` é a aba padrão e mantém a tela
-descrita abaixo. As abas são construídas na primeira exibição (lazy loading);
-o startup monta apenas `SELIC Pré`.
+A janela principal exibe um notebook de nível superior com as abas `SELIC Pré`,
+`Tesouro Direto`, `Câmbio e Reserva`, `Monetário`, `Feriados` e `Sobre`, nesta
+ordem. `SELIC Pré` é a aba padrão e mantém a tela descrita abaixo. As abas são
+construídas na primeira exibição (lazy loading); o startup monta apenas
+`SELIC Pré`.
 
 ## Aba SELIC Pré
 
@@ -66,10 +67,48 @@ gráficos mostram um texto centralizado e a statusbar orienta a pressionar
 `Atualizar`; com cache, mostram o texto de carregamento durante a leitura. Ao lado dos gráficos há um texto
 somente leitura com `Objetivo`, `Responde a pergunta`, `Indicadores envolvidos`
 e `Como interpretar` (títulos em negrito, com `:`), separado por uma splitbar
-móvel. A aba `Sobre`, à direita de `Tesouro Direto`, replica o conteúdo do
-diálogo `Sobre` e inclui um resumo somente leitura da aplicação, da CLI e do
-servidor MCP. Falhas ficam isoladas por sub-aba. As tabelas brutas de vendas, resgates e estoque
-permanecem apenas na CLI.
+móvel. O estoque combina os dados do CKAN com a publicação BTD do Tesouro
+Transparente para acrescentar meses mais recentes. Falhas ficam isoladas por
+sub-aba. As tabelas brutas de vendas, resgates e estoque permanecem apenas na
+CLI.
+
+## Aba Câmbio e Reserva
+
+A aba contém as sub-abas lazy `Dólar e Ouro` e `Reservas Internacionais`, nesta
+ordem. Cada sub-aba lê apenas o cache local na primeira exibição e tem botão
+`Atualizar` próprio, além de `Ignorar cache` para verificação condicional.
+
+- **Dólar e Ouro:** histórico de 12 meses de dólar (BRL/USD) e ouro (R$/g),
+  cenário estatístico de 12 meses com bandas de 80% e 95%, sinais de política
+  cambial (prêmio a termo, prêmio DOL, gap Focus, volatilidade 30/90 dias e
+  regime), alternância base 100 e overlay de retrações de Fibonacci. Os pontos
+  exibem origem, método, horário de extração e defasagem.
+- **Reservas Internacionais:** série diária do BCB SGS 13621 em US$ milhões,
+  janelas de 12 meses ou 3 anos, médias móveis, regime (`aumento`, `estavel` ou
+  `deterioracao`), limiares, posição na faixa, drawdown e aviso de defasagem.
+
+## Aba Monetário (M2)
+
+A aba `Monetário` exibe o agregado monetário M2 do BCB (SGS 27810, com fallback
+SGS 27842). Oferece seletor de janela (`6 meses`, `1 ano`, `3 anos`, `5 anos` e
+`10 anos`), opção `Base 100`, gráfico com toolbar e hover, painel orientativo e
+indicadores de nível em R$ trilhões, variação mensal, variação de 12 meses e
+acumulado da janela. Na primeira exibição lê apenas o cache local; `Atualizar`
+busca as séries no BCB.
+
+## Aba Feriados
+
+A aba `Feriados` mostra o calendário nacional da ANBIMA em árvore de anos, meses
+e dias à esquerda e um texto somente leitura à direita com dia da semana, nome
+do feriado e motivo do ajuste. O botão `Atualizar` revalida o calendário; em
+falha, o cache anterior é preservado. A resolução de dias úteis usa esse
+calendário para ajustar datas em toda a aplicação.
+
+## Aba Sobre
+
+A aba `Sobre`, última aba, replica o conteúdo do diálogo `Sobre` e inclui um
+resumo somente leitura da aplicação, funcionalidades, interface gráfica, CLI e
+servidor MCP, além de repositório, logs e aviso de nova versão.
 
 ## Painel de Análise (sidebar)
 

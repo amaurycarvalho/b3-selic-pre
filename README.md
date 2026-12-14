@@ -8,15 +8,16 @@ Apresenta a curva futura de juros (taxa referencial SELIC) conforme a B3, movime
 
 ## Funcionalidades
 
-- Interface gráfica em abas para SELIC Pré, Tesouro Direto, Dólar e Ouro, Reservas Internacionais, Feriados e Sobre.
-- Consulta da curva SELIC Pré da B3 com curva curta e longa, evolução histórica, análise automática, cópia do gráfico e exportação.
-- Tesouro Direto com visão geral, estoque e apetite do mercado, incluindo evolução percentual por família de título.
-- Câmbio e Reserva com histórico de 12 meses, cenário estatístico, base 100, Fibonacci e sinais de política cambial.
-- Reservas Internacionais com série diária do BCB, janelas de 12 meses ou 3 anos, indicadores de deterioração, regime e aviso de defasagem.
-- Calendário de feriados da B3 para resolução de dias úteis.
-- Linha de comando para consulta, atualização, exportação e datasets do Tesouro, mercado e reservas.
-- Servidor MCP somente leitura para agentes externos, usando o cache local.
-- Cache local em disco, logging diário, exportação CSV/JSON e carregamento em segundo plano na interface.
+- Interface gráfica em abas para consultar SELIC Pré, Tesouro Direto, Dólar e Ouro (Câmbio e Reserva), Reservas Internacionais, Monetário (M2), Feriados e Sobre.
+- Curva SELIC Pré da B3 com gráficos de curva, evolução histórica e visão 3D, análise automática em linguagem simples, cópia e exportação.
+- Tesouro Direto com vendas, recompras, cupons, vencimentos, estoque e apetite do mercado por família de título, incluindo gráficos de participação e evolução.
+- Dólar e ouro com histórico de 12 meses, cenário estatístico, base 100, retrações de Fibonacci e sinais de política cambial.
+- Reservas Internacionais do Brasil com série diária do BCB, janelas de 12 meses ou 3 anos, indicadores de tendência e aviso de defasagem.
+- Agregado monetário M2 do BCB com janelas de 6 meses a 10 anos, base 100 e indicadores de crescimento.
+- Calendário de feriados nacionais da ANBIMA para verificar dias úteis e explicar ajustes de data.
+- Linha de comando para consultar, atualizar e exportar todos os dados, além de criar atalho no desktop.
+- Servidor MCP somente leitura para agentes de IA e outras ferramentas externas usarem o cache local.
+- Cache local em disco, registro de logs, exportação em CSV/JSON e carregamento em segundo plano para o aplicativo abrir rapidamente.
 
 ## 🧑‍💻 Para Usuários
 
@@ -68,6 +69,8 @@ A CLI usa subcomandos de verbo. Os principais são:
 | `tesouro-estoque`  | Consulta o estoque mensal (`--titulo`, `--inicio`, `--fim`, `--mes`, `--agregar`, `--json`, `--no-cache`, `--saida`).                                                    |
 | `mercado`          | Consulta ou exporta dólar e ouro (`--ativo`, `--inicio`, `--fim`, `--resolucao`, `--prever`, `--formato`, `--saida`, `--no-cache`, `--atualizar`).                       |
 | `reservas`         | Consulta ou exporta as reservas internacionais do BCB SGS 13621 (`--inicio`, `--fim`, `--janela`, `--formato`, `--indicadores`, `--saida`, `--no-cache`, `--atualizar`). |
+| `m2`               | Consulta ou exporta o agregado monetário M2 do BCB (`--inicio`, `--fim`, `--janela 6m\|1a\|3a\|5a\|10a`, `--formato`, `--indicadores`, `--base-100`, `--saida`, `--no-cache`, `--atualizar`). |
+| `feriados`         | Lista, consulta ou exporta o calendário de feriados nacionais da ANBIMA (`--ano`, `--data`, `--formato`, `--saida`, `--atualizar`). |
 | `mcp`              | Inicia o servidor MCP via `stdio`, somente leitura.                                                                                                                      |
 | `gui`              | Abre a interface gráfica (também é o padrão sem argumentos).                                                                                                             |
 | `criar-atalho`     | Cria o atalho no desktop e no menu de aplicações.                                                                                                                        |
@@ -95,14 +98,22 @@ de liquidez, em US$ milhões), com janela padrão de 12 meses ou 3 anos. Sem
 `indicadores`, `origem` e `gerado_em`. Os artefatos padrão são
 `reservas-serie.csv` e `reservas.json`.
 
+O subcomando `m2` consulta o agregado monetário M2 do BCB (SGS 27810, com
+fallback SGS 27842), em janelas de 6 meses a 10 anos, com opção `--base-100` e
+indicadores de nível, variação mensal e de 12 meses. Os artefatos padrão são
+`m2-serie.csv` e `m2.json`.
+
+O subcomando `feriados` consulta o calendário de feriados nacionais da ANBIMA,
+lista feriados por ano, informa se uma data é dia útil e exporta em CSV/JSON.
+
 Consulte [Linha de Comando (CLI)](docs/misc/cli.md) para parâmetros, formatos de
 exportação, regras de `--saida`, validação de data, logging e códigos de retorno.
 
 ### Servidor MCP
 
 O comando `b3-selic-pre mcp` inicia um servidor MCP via `stdio`, somente
-leitura, para agentes externos consultarem a curva, a evolução, a análise e as
-estatísticas usando o cache local.
+leitura, para agentes externos consultarem curva, Tesouro Direto, mercado,
+reservas, M2 e feriados usando o cache local.
 
 ```bash
 ./b3-selic-pre-linux mcp                 # atende usando o cache existente
@@ -115,34 +126,38 @@ expõe as tools `data_referencia`, `consultar_curva`, `exportar_curva_curta`,
 `exportar_curva_longa`, `analise`, `evolucao`, `estatisticas`, `listar_datas`,
 `tesouro_vendas`, `tesouro_resgates`, `tesouro_estoque`, `mercado_serie`,
 `mercado_previsao`, `mercado_indicadores`, `mercado_exportar`,
-`reservas_serie`, `reservas_indicadores` e `reservas_exportar`. As tools de
-Tesouro e de reservas leem apenas o cache local; prepare-o antes com o
-subcomando de dados correspondente. Detalhes de protocolo, tools e execução em Docker estão em
+`reservas_serie`, `reservas_indicadores`, `reservas_exportar`, `m2_serie`,
+`m2_indicadores`, `m2_exportar`, `feriados_listar`, `feriados_consultar` e
+`feriados_exportar`. As tools de Tesouro, mercado, reservas, M2 e feriados leem
+apenas o cache local; prepare-o antes com o subcomando de dados correspondente.
+Detalhes de protocolo, tools e execução em Docker estão em
 [Servidor MCP](docs/misc/mcp.md).
 
 ### Interface Gráfica
 
-A janela principal organiza o conteúdo em abas por classe de ativo:
+A janela principal organiza o conteúdo em abas:
 
-- **SELIC Pré** (aba padrão): a tela atual de curva, evolução e análise.
+- **SELIC Pré** (aba padrão): curva curta/longa, evolução histórica, visão 3D e
+  análise automática, com cópia de dados/gráfico e exportação.
 - **Tesouro Direto**: sub-abas `Visão geral`, `Estoque` e `Apetite do mercado`,
-  com gráficos de percentual atual e evolução, toolbar, hover sobre os pontos e
-  texto orientativo redimensionável.
-- **Câmbio e Reserva**: sub-abas `Dólar e Ouro` e `Reservas Internacionais`,
-  nesta ordem. `Dólar e Ouro` traz histórico de 12 meses, cenário de 12 meses,
-  sinais de política cambial, alternância base 100 e overlay de Fibonacci.
-  `Reservas Internacionais` traz a série diária do BCB, janelas de 12 meses ou
-  3 anos, médias móveis, regime e aviso de defasagem. As sub-abas carregam
-  apenas o cache na primeira exibição e têm `Atualizar` próprio.
-- **Sobre**: o mesmo conteúdo do diálogo `Sobre`, com repositório, logs e aviso
-  de nova versão.
+  com gráficos de participação e evolução, toolbar, hover e texto orientativo.
+- **Câmbio e Reserva**: sub-abas `Dólar e Ouro` e `Reservas Internacionais`.
+  `Dólar e Ouro` traz histórico de 12 meses, cenário, sinais de política
+  cambial, base 100 e retrações de Fibonacci. `Reservas Internacionais` traz a
+  série diária do BCB, janelas de 12 meses ou 3 anos, médias móveis, regime e
+  aviso de defasagem.
+- **Monetário (M2)**: agregado monetário do BCB com janelas de 6 meses a 10
+  anos, opção base 100 e indicadores de crescimento.
+- **Feriados**: árvore de anos, meses e dias com o calendário nacional da
+  ANBIMA e consulta de dias úteis.
+- **Sobre**: informações do aplicativo, funcionalidades, comandos, servidor MCP
+  e acesso ao repositório e logs.
 
 As abas e sub-abas são construídas sob demanda, na primeira exibição. Na
-primeira abertura de uma sub-aba, apenas o cache local é lido; use `Atualizar`
-para buscar dados e `Ignorar cache` para forçar uma verificação condicional
-(`304` reutiliza o cache). Os dados brutos de vendas, resgates e estoque
-continuam disponíveis somente na CLI (`tesouro`, `tesouro-resgates`,
-`tesouro-estoque`), não na GUI.
+primeira abertura, apenas o cache local é lido; use `Atualizar` para buscar
+dados e `Ignorar cache` para forçar uma verificação condicional (`304` reutiliza
+o cache). Os dados brutos de vendas, resgates e estoque continuam disponíveis
+somente na CLI (`tesouro`, `tesouro-resgates`, `tesouro-estoque`), não na GUI.
 
 Vide a [documentação](docs/misc/panels.md) da interface, com indicadores e parametrizações disponíveis.
 
@@ -150,134 +165,16 @@ Vide a [documentação](docs/misc/panels.md) da interface, com indicadores e par
 
 ## 👨‍🔧 Para Desenvolvedores
 
-### Como Instalar
-
-#### Baixando o codigo fonte
-
-```bash
-git clone https://github.com/amaurycarvalho/b3-selic-pre.git
-```
-
-#### Como Compilar
-
-```bash
-make install   # cria .venv/ e instala dependências
-make build     # gera executável em dist/
-```
-
-O executável será gerado em `dist/b3-selic-pre` (Linux), `dist/b3-selic-pre.exe` (Windows) ou `dist/b3-selic-pre` (macOS).
-
-Requisitos:
-
-- Python 3.10+
-- matplotlib, Pillow e pyxclip
-
-#### Linting e Testes Unitários
-
-```bash
-make lint test
-```
-
-#### Quality Gate
-
-O _quality gate_ impõe limites para complexidade, duplicação, cobertura, mutação e segurança (RFC-002).
-
-Execute-o localmente com:
-
-```bash
-make quality-gate
-```
-
-Verificações individuais: `make complexity`, `make duplication`, `make mutation-check`,
-`make security`. Saiba mais em [Quality Gate](docs/adrs/ADR-002.md).
-
-### Contribuindo
-
-Consulte [CONTRIBUTING.md](CONTRIBUTING.md) para reportar issues e para o
-fluxo de pull requests, commits e release.
-
-### Release
-
-O release-please gera versão, `CHANGELOG.md`, PR de release, tag `vX.Y.Z` e
-GitHub Release usando o GitHub App `b3-selic-pre-release` no workflow
-`.github/workflows/release-please.yml`. A PR de release
-(`chore(main): release b3-selic-pre vX.Y.Z`) aguarda merge manual do mantenedor
-por Squash and Merge; auto-merge é desabilitado e não há branches `chore/release`
-ou `release/vX.Y.Z`. Como há um único mantenedor humano, o ruleset da `main` não
-exige aprovação humana/code owner review (decisão registrada no
-[ADR-003](docs/adrs/ADR-003.md)). Após a publicação da release, o workflow
-`.github/workflows/release-build.yml` constrói os binários de Linux, Windows e
-macOS e os anexa via `gh release upload`.
-
-### Mutation testing
-
-Garanta que tudo esteja instalado:
-
-```bash
-make install-quality-tools
-```
-
-Execute-o localmente (isso pode levar muito tempo e exigir processamento significativo):
-
-```bash
-make mutation-run
-```
-
-Em seguida, gere o relatório de resultados e utilize-o com seu agente de IA para corrigir seus testes unitários:
-
-```bash
-make mutation-results
-```
-
-Por fim, execute novamente os testes de mutação e verifique se eles passam pelo _quality gate_.
-
-### Como Usar
-
-#### A partir do código fonte
-
-Via o binário após `make build`:
-
-```bash
-.venv/bin/b3-selic-pre                              # interface gráfica
-.venv/bin/b3-selic-pre gui                          # interface gráfica
-.venv/bin/b3-selic-pre consultar --data 2026-06-10  # curva curta
-.venv/bin/b3-selic-pre consultar --data 2026-06-10 --curva longa
-.venv/bin/b3-selic-pre atualizar --data 2026-06-10   # evolução + análise
-.venv/bin/b3-selic-pre exportar --curva ambas --analise --saida exports/
-.venv/bin/b3-selic-pre criar-atalho                  # criar atalho no desktop (Linux)
-.venv/bin/b3-selic-pre --help                        # exibir ajuda
-.venv/bin/b3-selic-pre --version                     # exibir versão
-```
-
-Ou via módulo Python:
-
-```bash
-.venv/bin/python3 -m b3_selic_pre                     # interface gráfica
-.venv/bin/python3 -m b3_selic_pre consultar --data 2026-06-10
-```
-
-#### A partir do executável gerado pelo Makefile
-
-```bash
-dist/b3-selic-pre                              # interface gráfica
-dist/b3-selic-pre gui                          # interface gráfica
-dist/b3-selic-pre consultar --data 2026-06-10  # curva curta
-dist/b3-selic-pre consultar --data 2026-06-10 --curva longa
-dist/b3-selic-pre atualizar --data 2026-06-10   # evolução + análise
-dist/b3-selic-pre exportar --curva ambas --analise --saida exports/
-dist/b3-selic-pre criar-atalho                  # criar atalho no desktop (Linux)
-dist/b3-selic-pre --help                        # exibir ajuda
-dist/b3-selic-pre --version                     # exibir versão
-```
+Consulte [CONTRIBUTING.md](CONTRIBUTING.md) para configuração do ambiente, build, quality gate, mutation testing, uso local, Conventional Commits, trailers, Squash and Merge, histórico linear da `main` e processo de release com release-please.
 
 ---
 
 ## Fontes de Dados
 
-A aplicação consulta apenas os endpoints do portal de derivativos da B3
-(`GetList` e `GetDownloadFile`), sem autenticação nem telemetria. URLs, payloads,
-paginação, retry, cache e riscos estão documentados em
-[Fontes de dados externas](docs/misc/datasources.md).
+A aplicação consulta fontes públicas da B3, do Tesouro Transparente, do Banco
+Central (BCB SGS e Focus), da ANBIMA e do Yahoo Finance para ouro, sem
+autenticação nem telemetria. URLs, payloads, paginação, retry, cache e riscos
+estão documentados em [Fontes de dados externas](docs/misc/datasources.md).
 
 ## Saiba Mais
 

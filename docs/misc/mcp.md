@@ -164,6 +164,12 @@ Todas as tools são somente leitura (`readOnlyHint: true`,
 | `reservas_serie` | `inicio?`, `fim?`, `janela?`, `cursor?`, `limite?` | série de reservas do BCB com proveniência e paginação |
 | `reservas_indicadores` | nenhum | nível, variações, tendência, drawdown, posição, regime e limiares |
 | `reservas_exportar` | `inicio?`, `fim?`, `janela?`, `formato?` | CSV/JSON de reservas e indicadores, sem gravar arquivos |
+| `m2_serie` | `inicio?`, `fim?`, `janela?`, `base100?`, `cursor?`, `limite?` | série mensal do M2 no cache local, com janela, base 100 e paginação |
+| `m2_indicadores` | `janela?` | nível em R$ trilhões, variação mensal, 12 meses e acumulado |
+| `m2_exportar` | `inicio?`, `fim?`, `janela?`, `formato?`, `base100?` | CSV/JSON do M2 e indicadores, sem gravar arquivos |
+| `feriados_listar` | `ano?`, `cursor?`, `limite?` | feriados do ano no cache local, com dia da semana, nome e origem |
+| `feriados_consultar` | `data` | se a data é dia útil, motivo do ajuste e nome do feriado |
+| `feriados_exportar` | `ano?`, `formato?` | CSV/JSON dos feriados do ano, sem gravar arquivos |
 
 ### `data_referencia`
 
@@ -421,6 +427,44 @@ arquivos. `formato=csv` usa `;` e o nome `reservas-serie.csv`; `formato=json`
 devolve `reservas.json` com série, indicadores, origem e `gerado_em`. Prepare o
 cache antes com `b3-selic-pre reservas --atualizar`.
 
+### `m2_serie`
+
+Consulta apenas o cache local do agregado monetário M2 (BCB SGS 27810, com
+fallback SGS 27842). `janela` aceita `6m`, `1a` (padrão), `3a`, `5a` e `10a`.
+Cada item contém `data`, `valor`, `unidade`, `origem`, `metodo` e
+`extraido_em`. `base100=true` normaliza a série para 100 no primeiro ponto da
+janela. A resposta inclui `nextCursor` quando houver continuação.
+
+### `m2_indicadores`
+
+Devolve `nivel_atual` em R$ trilhões, `var_1m`, `var_12m`, `data_referencia` e
+`unidade`, omitindo métricas sem histórico suficiente.
+
+### `m2_exportar`
+
+Devolve `nome`, `content_type`, `conteudo` e `datas_indisponiveis`, sem gravar
+arquivos. `formato=csv` usa `;` e o nome `m2-serie.csv`; `formato=json` devolve
+`m2.json` com série e indicadores. Prepare o cache antes com
+`b3-selic-pre m2 --atualizar`.
+
+### `feriados_listar`
+
+Lista os feriados nacionais de um ano no cache local, com `data`, dia da semana,
+nome e origem. Sem `ano`, usa o ano corrente. A resposta é paginada com
+`nextCursor`.
+
+### `feriados_consultar`
+
+Recebe `data` obrigatória em `AAAA-MM-DD` e informa se a data é dia útil; quando
+não for, devolve o motivo do ajuste e o nome do feriado.
+
+### `feriados_exportar`
+
+Devolve `nome`, `content_type`, `conteudo` e `datas_indisponiveis`, sem gravar
+arquivos. `formato=csv` usa `;` e as colunas `DATA;DIA_SEMANA;NOME;ORIGEM`;
+`formato=json` devolve `ano`, `origem`, `extraido_em` e `feriados`. Prepare o
+cache antes com `b3-selic-pre feriados --atualizar`.
+
 ## Erros de domínio
 
 Erros recuperáveis são devolvidos como resultado estruturado, sem `isError`:
@@ -466,7 +510,10 @@ $XDG_CACHE_HOME/b3-selic-pre/tesouro/estoque.csv
 $XDG_CACHE_HOME/b3-selic-pre/tesouro/estoque.metadata.json
 $XDG_CACHE_HOME/b3-selic-pre/market/raw/<fonte>/AAAA-MM-DD.json
 $XDG_CACHE_HOME/b3-selic-pre/market/precomputed/<hash>/artifact.json
+$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/reservas/<hash>/artifact.json
+$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/m2/<hash>/artifact.json
 $XDG_CACHE_HOME/b3-selic-pre/market/manifest.json
+$XDG_CACHE_HOME/b3-selic-pre/calendar/holidays/AAAA.json
 $XDG_CONFIG_HOME/b3-selic-pre/settings.json          # data_referencia
 ```
 

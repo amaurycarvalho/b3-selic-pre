@@ -55,15 +55,18 @@ Valide a mensagem localmente com:
 
 O release é automatizado pelo release-please em
 `.github/workflows/release-please.yml`, autenticado pelo GitHub App
-`b3-selic-pre-release` (variável `RELEASE_APP_ID` e secret
-`RELEASE_APP_PRIVATE_KEY` no environment `release-automation`, restrito a
-`main`); não há PAT.
+`b3-selic-pre-release` (variáveis `RELEASE_APP_CLIENT_ID` e `RELEASE_APP_ID` e
+secret `RELEASE_APP_PRIVATE_KEY` no environment `release-automation`, restrito a
+`main`; o workflow usa `client-id` e o App ID numérico configura o bypass de
+criação de tags); não há PAT.
 
 Após o merge em `main`, o release-please abre ou atualiza a PR
 `chore(main): release b3-selic-pre vX.Y.Z`, com versão, data,
-`CHANGELOG.md` e rodapé `Assisted-by: release-please`. A PR aguarda revisão e
-aprovação de um code owner humano e é integrada por Squash and Merge; auto-merge
-é desabilitado e não existem branches `chore/release` ou `release/vX.Y.Z`.
+`CHANGELOG.md` e rodapé `Assisted-by: release-please`. A PR aguarda merge manual
+do mantenedor por Squash and Merge; auto-merge é desabilitado e não existem
+branches `chore/release` ou `release/vX.Y.Z`. Como o repositório tem um único
+mantenedor humano, o ruleset da `main` não exige aprovação humana nem code owner
+review (decisão registrada no [ADR-003](docs/adrs/ADR-003.md)).
 Quando a GitHub Release é publicada, `.github/workflows/release-build.yml`
 constrói os binários de Linux, Windows e macOS e os anexa com
 `gh release upload`. Não edite versão, changelog, tag ou release manualmente;

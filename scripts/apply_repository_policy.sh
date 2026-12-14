@@ -58,10 +58,11 @@ cat >"$MAIN_PAYLOAD" <<'JSON'
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 1,
+        "required_approving_review_count": 0,
         "dismiss_stale_reviews_on_push": true,
-        "require_code_owner_review": true,
-        "require_last_push_approval": true,
+        "require_code_owner_review": false,
+        "require_last_push_approval": false,
+        "require_extra_approval_for_unattributed_changes": false,
         "required_review_thread_resolution": true,
         "allowed_merge_methods": ["squash"]
       }
@@ -163,4 +164,5 @@ echo "  ✓ Tag protection v* active ($TAG_CREATION_NOTE)"
 
 echo
 echo "Repository policy applied. Configure the release-automation environment with"
-echo "RELEASE_APP_ID variable and RELEASE_APP_PRIVATE_KEY secret for the GitHub App."
+echo "RELEASE_APP_CLIENT_ID and RELEASE_APP_ID variables and RELEASE_APP_PRIVATE_KEY"
+echo "secret for the GitHub App."

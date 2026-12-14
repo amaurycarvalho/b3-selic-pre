@@ -201,9 +201,11 @@ fluxo de pull requests, commits e release.
 O release-please gera versão, `CHANGELOG.md`, PR de release, tag `vX.Y.Z` e
 GitHub Release usando o GitHub App `b3-selic-pre-release` no workflow
 `.github/workflows/release-please.yml`. A PR de release
-(`chore(main): release b3-selic-pre vX.Y.Z`) exige revisão e aprovação humana de
-code owner e Squash and Merge; auto-merge é desabilitado e não há branches
-`chore/release` ou `release/vX.Y.Z`. Após a publicação da release, o workflow
+(`chore(main): release b3-selic-pre vX.Y.Z`) aguarda merge manual do mantenedor
+por Squash and Merge; auto-merge é desabilitado e não há branches `chore/release`
+ou `release/vX.Y.Z`. Como há um único mantenedor humano, o ruleset da `main` não
+exige aprovação humana/code owner review (decisão registrada no
+[ADR-003](docs/adrs/ADR-003.md)). Após a publicação da release, o workflow
 `.github/workflows/release-build.yml` constrói os binários de Linux, Windows e
 macOS e os anexa via `gh release upload`.
 

@@ -1,0 +1,42 @@
+## Why
+
+O fluxo atual de CI/CD reimplementa manualmente um modelo semelhante ao release-please (`scripts/release_automation.py` + `.github/workflows/release.yml`), com estado derivado de tags e da mensagem do HEAD, execução duplicada de quality gates em `main` e no commit de release, uso de PAT de longa duração (`RELEASE_TOKEN`), force-push e possibilidade de auto-merge sem aprovação humana. Isso aumenta o custo de manutenção e a superfície de risco do pipeline.
+
+Adotar o release-please como padrão de mercado reduz código próprio de release, alinha versionamento/changelog/PR/tag/GitHub Release ao comportamento oficial da ferramenta e permite endurecer o pipeline com GitHub App de escopo mínimo, actions fixadas por SHA, proteção da `main` com revisão humana e upload de assets via `gh release upload`.
+
+## What Changes
+
+- **BREAKING**: substituir a automação própria de release por `googleapis/release-please-action` com configuração mínima (`release-please-config.json` e `.release-please-manifest.json`, `release-type: python`, `include-component-in-tag: false`, versão inicial `1.4.0`).
+- Adotar o versionamento e o changelog padrão do release-please: apenas commits convencionais relevantes geram release; `docs`, `chore`, `ci`, `test`, `refactor`, `build` deixam de gerar patch release; o `CHANGELOG.md` passa ao formato padrão do release-please.
+- Manter `__release_date__` por meio de updater de arquivo extra configurado no release-please (`extra-files` com updater genérico e anotação `x-release-please-date`), sem criar plugin externo.
+- Configurar `pull-request-footer` para creditar a automação com `Assisted-by: release-please` e manter a validação de trailers.
+- Remover o auto-merge do fluxo de release e exigir aprovação humana na `main`, com revisão de code owner humano, sem bypass para bot/role.
+- **BREAKING**: substituir o PAT `RELEASE_TOKEN` por GitHub App instalado apenas neste repositório, com token de curta duração gerado por `actions/create-github-app-token`; revogar e remover a PAT existente.
+- Fixar todas as actions por SHA completo e adotar permissões mínimas por workflow/job (`contents: read` por padrão; `contents: write` somente no job de upload).
+- Simplificar `ci.yml` para pull requests em `main`, removendo `workflow_call`, triggers de push e exclusões específicas de branches de automação de release.
+- Adicionar workflow separado de build/upload disparado por `release: published`, usando `gh release upload` com o `GITHUB_TOKEN` efêmero do job de upload.
+- **BREAKING**: deixar de criar/atualizar a branch histórica `release/vX.Y.Z`; o histórico de release passa a ser o conjunto tag `vX.Y.Z` + GitHub Release mantido pelo release-please.
+- Remover `scripts/release_automation.py`, `tests/test_release_automation.py`, o workflow antigo `release.yml`, o secret `RELEASE_TOKEN`, branches/automações legadas e referências documentais ao fluxo anterior.
+- Tornar `b3-selic-pre.spec` livre de versão duplicada, importando `__version__` no build, e ajustar `check_commit_message` para reconhecer o título/commit gerado pelo release-please.
+- Atualizar a política de repositório (`scripts/apply_repository_policy.sh` e ruleset real) para exigir revisão humana, remover bypass/auto-merge e bloquear movimentação/exclusão de tags `v*`.
+
+## Capabilities
+
+### New Capabilities
+
+- `release-supply-chain-security`: controles de segurança do pipeline de release — SHA pinning de actions, GitHub App de escopo mínimo, permissões mínimas de tokens, mascaramento de logs, proteção da branch `main`/tags e remoção de PAT/force-push/auto-merge.
+
+### Modified Capabilities
+
+- `release-automation`: versionamento, changelog, PR de release, tag e GitHub Release passam a ser gerados pelo release-please; `__release_date__` é mantido via updater genérico de arquivo extra; build/upload de binários vira workflow separado com `gh release upload`; remove `release/vX.Y.Z` e a automação Python própria.
+- `ci-quality-gate`: CI passa a rodar apenas em pull requests para `main`, sem `workflow_call`, sem jobs de push e sem exclusões de `chore/release`/`release/v*`; mantém `commit-lint` e `quality-gate` como checks obrigatórios.
+- `commit-conventions`: exceção de commit automático de release passa a reconhecer o título/commit do release-please e o rodapé `Assisted-by: release-please`; mantém validação de trailers.
+- `package-structure`: consumidores de pacote/build deixam de referenciar `scripts/release_automation.py` e `release.yml`; spec/bundle usa `__version__` e workflows refletem o novo fluxo.
+
+## Impact
+
+- **Removidos**: `.github/workflows/release.yml`, `scripts/release_automation.py`, `tests/test_release_automation.py`, secret PAT `RELEASE_TOKEN`, branch/force-push `chore/release`, criação de `release/vX.Y.Z`.
+- **Adicionados**: `release-please-config.json`, `.release-please-manifest.json`, `.github/workflows/release-please.yml`, `.github/workflows/release-build.yml`, `CODEOWNERS` (revisor humano de release).
+- **Atualizados**: `.github/workflows/ci.yml`, `b3-selic-pre.spec`, `src/b3_selic_pre/__init__.py` (anotação do updater de data), `scripts/check_commit_message.py`/`scripts/conventional_commits.py`, `scripts/apply_repository_policy.sh`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `docs/adrs/ADR-003.md` (substituído/supersedido), specs e skills que citam `RELEASE_TOKEN`, `chore/release` ou `release/v*`.
+- **Segurança/externo**: GitHub App com `Contents: RW`, `Pull requests: RW` e `Issues: RW` somente se necessário para labels; secrets em environment `release-automation` restrito a `main`; actions fixadas por SHA; ruleset único sem bypass, com aprovação humana e auto-merge desabilitado.
+- **Operação**: PR de release passa a aguardar revisão e merge humano; assets são anexados à GitHub Release pelo workflow de build após o evento `release: published`.

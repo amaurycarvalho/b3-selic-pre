@@ -16,6 +16,7 @@ b3-selic-pre tesouro-resgates [opções]
 b3-selic-pre tesouro-estoque [opções]
 b3-selic-pre mercado [opções]
 b3-selic-pre reservas [opções]
+b3-selic-pre m2 [opções]
 b3-selic-pre feriados [opções]
 b3-selic-pre mcp [opções]
 b3-selic-pre criar-atalho
@@ -37,6 +38,7 @@ Executar sem argumentos é equivalente a `gui`.
 | `tesouro-estoque` | Consulta o estoque mensal, com filtros por mês, agregação e `--saida`.         |
 | `mercado`      | Consulta ou exporta séries de dólar e ouro, com cenário e indicadores.           |
 | `reservas`     | Consulta ou exporta as reservas internacionais do BCB, com CSV/JSON e `--saida`. |
+| `m2`           | Consulta ou exporta o agregado monetário M2 do BCB, com janelas, base 100 e indicadores. |
 | `feriados`     | Lista, consulta ou exporta o calendário de feriados por ano.                     |
 | `mcp`          | Inicia o servidor MCP via `stdio`, somente leitura.                              |
 | `gui`          | Abre a interface gráfica.                                                        |
@@ -47,11 +49,11 @@ Executar sem argumentos é equivalente a `gui`.
 | Parâmetro                     | Comandos                             | Descrição                                        |
 | ----------------------------- | ------------------------------------ | ------------------------------------------------ |
 | `--data AAAA-MM-DD`           | `consultar`, `atualizar`, `exportar`, `mcp` | Data de referência. Padrão: data local corrente. |
-| `--no-cache`                  | `consultar`, `atualizar`, `exportar`, `tesouro`, `tesouro-resgates`, `tesouro-estoque` | Ignora o cache em disco e força uma verificação. |
+| `--no-cache`                  | `consultar`, `atualizar`, `exportar`, `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `mercado`, `reservas`, `m2` | Ignora o cache em disco e força uma verificação. |
 | `--curva curta\|longa\|ambas` | `consultar`, `exportar`              | Representação da curva.                          |
 | `--titulo T`                  | `tesouro`, `tesouro-resgates`, `tesouro-estoque` | Filtro parcial por título, sem caixa/acentos. |
-| `--inicio`                    | `tesouro`, `tesouro-resgates`, `tesouro-estoque` | Início inclusivo (data ou mês, conforme o comando). |
-| `--fim`                       | `tesouro`, `tesouro-resgates`, `tesouro-estoque` | Fim inclusivo (data ou mês, conforme o comando). |
+| `--inicio`                    | `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `mercado`, `reservas`, `m2` | Início inclusivo (data ou mês, conforme o comando). |
+| `--fim`                       | `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `mercado`, `reservas`, `m2` | Fim inclusivo (data ou mês, conforme o comando). |
 | `--tipo T`                    | `tesouro-resgates`                   | `recompra`, `cupom` ou `vencimento`.             |
 | `--mes AAAA-MM`               | `tesouro-estoque`                    | Seleciona um único mês.                          |
 | `--agregar`                   | `tesouro`, `tesouro-resgates`, `tesouro-estoque` | Agrupa os registros conforme o dataset. |
@@ -59,11 +61,18 @@ Executar sem argumentos é equivalente a `gui`.
 | `--silencioso`                | `atualizar`                          | Carrega os dados sem imprimir a análise.         |
 | `--analise`                   | `exportar`                           | Inclui o texto determinístico da análise.        |
 | `--analise-curva curta\|longa` | `exportar`                          | Representação usada na análise (padrão: curta); exige `--analise`. |
-| `--atualizar`                 | `mcp`, `feriados`                    | Carrega os dados de hoje ou revalida o calendário antes de responder. |
+| `--ativo usd\|ouro\|ambos`    | `mercado`                            | Ativo de mercado consultado (padrão: ambos).      |
+| `--resolucao auto\|dia\|semana\|mes` | `mercado`                     | Resolução temporal do histórico (padrão: auto).  |
+| `--prever`                    | `mercado`                            | Inclui o cenário de 12 meses.                    |
+| `--janela 12m\|3a`            | `reservas`                           | Janela de reservas (padrão: 12m).                |
+| `--janela 6m\|1a\|3a\|5a\|10a` | `m2`                                | Janela do M2 (padrão: 1a).                       |
+| `--indicadores`               | `reservas`, `m2`                     | Inclui indicadores no payload JSON.              |
+| `--base-100`                  | `m2`                                 | Normaliza a série para 100 no primeiro ponto.    |
+| `--atualizar`                 | `mcp`, `mercado`, `reservas`, `m2`, `feriados` | Carrega os dados de hoje ou revalida antes de responder. |
 | `--ano AAAA`                  | `feriados`                           | Ano do calendário (padrão: ano corrente).        |
-| `--formato csv\|json`         | `feriados`                           | Formato da listagem/exportação (padrão: csv).    |
+| `--formato csv\|json`         | `mercado`, `reservas`, `m2`, `feriados` | Formato da listagem/exportação (padrão: csv). |
 | `--log`                       | `exportar`                           | Inclui uma cópia do log ativo.                   |
-| `--saida ARQUIVO\|DIRETÓRIO`  | `exportar`, `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `feriados` | Destino da exportação. |
+| `--saida ARQUIVO\|DIRETÓRIO`  | `exportar`, `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `mercado`, `reservas`, `m2`, `feriados` | Destino da exportação. |
 | `--help`                      | todos                                | Exibe a ajuda.                                   |
 | `--version`                   | todos                                | Exibe a versão e encerra.                        |
 
@@ -458,6 +467,36 @@ O CSV de série usa `;`, datas ISO, ponto decimal e as colunas
 `indicadores`, `origem` e `gerado_em`; `--indicadores` mantém os indicadores no
 payload. Os nomes padrão em diretório são `reservas-serie.csv` e
 `reservas.json`.
+
+Códigos de retorno: `0` em sucesso, `1` quando não há dados para a janela ou a
+escrita falha, e `2` para datas inválidas ou `--inicio` posterior a `--fim`.
+
+## `m2`
+
+Consulta ou exporta o agregado monetário M2 do BCB (SGS 27810, com fallback
+SGS 27842). Os valores originais estão em milhares de reais; a interface e os
+relatórios apresentam o nível em R$ trilhões.
+
+```bash
+b3-selic-pre m2
+b3-selic-pre m2 --janela 10a
+b3-selic-pre m2 --inicio 2025-01-01 --fim 2026-10-01
+b3-selic-pre m2 --formato json --indicadores --base-100
+b3-selic-pre m2 --saida exports/
+b3-selic-pre m2 --atualizar
+```
+
+Sem `--atualizar` e sem `--no-cache`, o comando lê apenas o cache local. A
+janela padrão é `1a`; as opções são `6m`, `1a`, `3a`, `5a` e `10a`.
+`--base-100` normaliza a série para 100 no primeiro ponto da janela e altera a
+unidade para `indice_base_100`. `--indicadores` mantém os indicadores no
+payload JSON (nível atual em R$ trilhões, variação mensal e variação de 12
+meses).
+
+O CSV de série usa `;`, datas ISO, ponto decimal e as colunas
+`DATA;VALOR;UNIDADE;ORIGEM;METODO`. O JSON contém `janela`, `serie`,
+`indicadores`, `origem` e `gerado_em`. Os nomes padrão em diretório são
+`m2-serie.csv` e `m2.json`.
 
 Códigos de retorno: `0` em sucesso, `1` quando não há dados para a janela ou a
 escrita falha, e `2` para datas inválidas ou `--inicio` posterior a `--fim`.

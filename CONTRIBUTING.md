@@ -1,7 +1,8 @@
 # Contribuindo com o b3-selic-pre
 
 Obrigado por contribuir. Este documento descreve como usuários podem abrir
-issues e como desenvolvedores podem enviar pull requests.
+issues e como desenvolvedores podem preparar o ambiente, integrar mudanças e
+acompanhar o processo de release.
 
 Ao participar, siga o [Código de Conduta](CODE_OF_CONDUCT.md).
 
@@ -21,25 +22,158 @@ Ao abrir uma issue, inclua:
 
 Use as issues para relatar bugs, sugerir melhorias e tirar dúvidas sobre o uso.
 
-## Para desenvolvedores: abrindo pull requests
+## Para desenvolvedores: preparando o ambiente
 
-Toda alteração parte de uma branch e é integrada em `main` por pull request com
-**Squash and Merge**. Push direto em `main` é bloqueado e o histórico permanece
-linear.
+### Baixando o código fonte
+
+```bash
+git clone https://github.com/amaurycarvalho/b3-selic-pre.git
+cd b3-selic-pre
+```
+
+Requisitos:
+
+- Python 3.12+;
+- `make` e `git`;
+- no Linux, `python3-tk` para a interface gráfica;
+- as dependências Python são instaladas no `.venv/` pelo Makefile.
+
+### Instalando e compilando
+
+```bash
+make install   # cria .venv/ e instala dependências de desenvolvimento
+make build     # gera o executável em dist/
+```
+
+O executável é gerado em `dist/b3-selic-pre` (Linux/macOS) ou
+`dist/b3-selic-pre.exe` (Windows).
+
+### Qualidade e testes
+
+```bash
+make lint
+make test
+```
+
+O _quality gate_ impõe limites para complexidade, duplicação, cobertura, mutação
+e segurança (RFC-002):
+
+```bash
+make quality-gate
+```
+
+Verificações individuais: `make complexity`, `make duplication`,
+`make mutation-check` e `make security`. Saiba mais em
+[Quality Gate](docs/adrs/ADR-002.md).
+
+O CI executa `commit-lint` e `quality-gate` completo em Python 3.12 e 3.13 nas
+pull requests para `main`. Em pushes de branches (exceto `main` e a branch do
+release-please), executa em sequência `branch-lint` → `branch-complexity` →
+`branch-test` (3.12 e 3.13).
+
+### Mutation testing
+
+Garanta que as ferramentas estejam instaladas:
+
+```bash
+make install-quality-tools
+```
+
+Execute localmente (pode levar muito tempo e exigir processamento
+significativo):
+
+```bash
+make mutation-run
+make mutation-results
+```
+
+Por fim, execute novamente os testes de mutação e verifique se eles passam pelo
+_quality gate_.
+
+### Como usar a partir do código fonte
+
+Via binário do ambiente virtual:
+
+```bash
+.venv/bin/b3-selic-pre                              # interface gráfica
+.venv/bin/b3-selic-pre gui                          # interface gráfica
+.venv/bin/b3-selic-pre consultar --data 2026-06-10  # curva curta
+.venv/bin/b3-selic-pre consultar --data 2026-06-10 --curva longa
+.venv/bin/b3-selic-pre atualizar --data 2026-06-10   # evolução + análise
+.venv/bin/b3-selic-pre exportar --curva ambas --analise --saida exports/
+.venv/bin/b3-selic-pre criar-atalho                  # atalho no desktop (Linux)
+.venv/bin/b3-selic-pre --help
+.venv/bin/b3-selic-pre --version
+```
+
+Ou via módulo Python:
+
+```bash
+.venv/bin/python3 -m b3_selic_pre
+.venv/bin/python3 -m b3_selic_pre consultar --data 2026-06-10
+```
+
+A partir do executável gerado pelo Makefile:
+
+```bash
+dist/b3-selic-pre gui
+dist/b3-selic-pre consultar --data 2026-06-10
+```
+
+## Fluxo de pull requests
+
+Toda alteração parte de uma branch criada a partir de `main` e é integrada em
+`main` por pull request com **Squash and Merge**. Push direto em `main` é
+bloqueado e o histórico de `main` é linear. A `main` exige os checks
+`commit-lint`, `quality-gate (3.12)` e `quality-gate (3.13)`.
+
+### Conventional Commits e Semantic Versioning
 
 O título da PR vira o commit squash e deve seguir
 [Conventional Commits](https://www.conventionalcommits.org/), por exemplo
-`feat(ui): adiciona aba` ou `fix(tesouro): corrige status`. O tipo do commit
-define a próxima versão [Semantic Versioning](https://semver.org/): breaking
-change incrementa major, `feat` incrementa minor e os demais tipos incrementam
-patch.
+`feat(ui): adiciona aba` ou `fix(tesouro): corrige status`. Todos os commits da
+branch também devem seguir o padrão.
 
-A autoria usa dois trailers distintos:
+O tipo do commit define a próxima versão
+[Semantic Versioning](https://semver.org/):
+
+- breaking change (`!` ou rodapé `BREAKING CHANGE:`) incrementa major;
+- `feat` incrementa minor;
+- `fix`, `perf` e `revert` incrementam patch;
+- `docs`, `chore`, `ci`, `test`, `refactor`, `build` e `style` não geram
+  release por si sós.
+
+### Keep a Changelog e release-please
+
+O `CHANGELOG.md` é mantido automaticamente pelo release-please no formato
+[Keep a Changelog](https://keepachangelog.com/) e não deve ser editado à mão. O
+histórico anterior à adoção do release-please está em `CHANGELOG-ARCHIVE.md`.
+
+Após o merge em `main`, `.github/workflows/release-please.yml` calcula a próxima
+versão, atualiza o changelog e abre ou atualiza a PR de release
+`chore(main): release b3-selic-pre vX.Y.Z`, com rodapé
+`Assisted-by: release-please`. A PR é integrada por Squash and Merge manual
+pelo mantenedor; auto-merge é desabilitado e não existem branches
+`chore/release` ou `release/vX.Y.Z`. Como o repositório tem um único mantenedor
+humano, o ruleset da `main` não exige aprovação humana nem code owner review
+(decisão registrada no [ADR-003](docs/adrs/ADR-003.md)).
+
+O workflow usa o GitHub App `b3-selic-pre-release` com `RELEASE_APP_CLIENT_ID`,
+`RELEASE_APP_ID` e o secret `RELEASE_APP_PRIVATE_KEY` no environment
+`release-automation`, restrito a `main`; não há PAT. Quando a GitHub Release é
+publicada, `.github/workflows/release-build.yml` constrói os binários de Linux,
+Windows e macOS e os anexa com `gh release upload`. Não edite versão, changelog,
+tag ou release manualmente.
+
+### Commit trailers
+
+A autoria usa trailers distintos:
 
 - `Co-authored-by: Nome <email>` somente para coautores humanos;
 - `Assisted-by: <ferramenta-ou-agente>` para ferramentas e agentes de IA.
 
-Exceção: em commits automáticos de release do release-please, como
+Ferramentas e agentes de IA nunca devem aparecer em `Co-authored-by`. Exceção:
+em commits automáticos de release do release-please, como
 `chore(main): release b3-selic-pre vX.Y.Z`, o GitHub pode adicionar
 `Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>`.
 A validação ignora esse trailer específico apenas nesses commits de release; a
@@ -51,25 +185,6 @@ Valide a mensagem localmente com:
 .venv/bin/python3 -m scripts.check_commit_message --message "feat: minha mudança"
 ```
 
-### Release
-
-O release é automatizado pelo release-please em
-`.github/workflows/release-please.yml`, autenticado pelo GitHub App
-`b3-selic-pre-release` (variáveis `RELEASE_APP_CLIENT_ID` e `RELEASE_APP_ID` e
-secret `RELEASE_APP_PRIVATE_KEY` no environment `release-automation`, restrito a
-`main`; o workflow usa `client-id` e o App ID numérico configura o bypass de
-criação de tags); não há PAT.
-
-Após o merge em `main`, o release-please abre ou atualiza a PR
-`chore(main): release b3-selic-pre vX.Y.Z`, com versão, data,
-`CHANGELOG.md` e rodapé `Assisted-by: release-please`. A PR aguarda merge manual
-do mantenedor por Squash and Merge; auto-merge é desabilitado e não existem
-branches `chore/release` ou `release/vX.Y.Z`. Como o repositório tem um único
-mantenedor humano, o ruleset da `main` não exige aprovação humana nem code owner
-review (decisão registrada no [ADR-003](docs/adrs/ADR-003.md)).
-Quando a GitHub Release é publicada, `.github/workflows/release-build.yml`
-constrói os binários de Linux, Windows e macOS e os anexa com
-`gh release upload`. Não edite versão, changelog, tag ou release manualmente;
-documentação, chores e refatorações não geram release por si sós.
-
-Detalhes em [ADR-003](docs/adrs/ADR-003.md).
+Detalhes do fluxo de release em [ADR-003](docs/adrs/ADR-003.md) e das regras de
+documentação da interface em [Painéis](docs/misc/panels.md), [CLI](docs/misc/cli.md)
+e [Servidor MCP](docs/misc/mcp.md).

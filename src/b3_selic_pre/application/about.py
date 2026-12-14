@@ -6,43 +6,55 @@ from dataclasses import dataclass
 
 APP_NAME = "Taxas Referenciais SELIC (B3)"
 LICENSE_TEXT = "Software livre e de código aberto (GNU GPLv3)"
-DESCRIPTION = "Curva de juros (taxa referencial SELIC) conforme a B3."
+DESCRIPTION = (
+    "Aplicativo para acompanhar juros, Tesouro Direto, dólar, ouro, reservas "
+    "internacionais, M2 e feriados no Brasil."
+)
 REPOSITORY_URL = "https://github.com/amaurycarvalho/b3-selic-pre"
 RELEASES_URL = f"{REPOSITORY_URL}/releases"
 FEATURES_TITLE = "Funcionalidades"
 FEATURES_SUMMARY = (
     (
-        "Interface gráfica em abas para SELIC Pré, Tesouro Direto, Dólar e "
-        "Ouro, Reservas Internacionais, Feriados e Sobre."
+        "Interface gráfica em abas para consultar SELIC Pré, Tesouro Direto, "
+        "Dólar e Ouro (Câmbio e Reserva), Reservas Internacionais, Monetário "
+        "(M2), Feriados e Sobre."
     ),
     (
-        "Consulta da curva SELIC Pré da B3 com curva curta e longa, evolução "
-        "histórica, análise automática, cópia do gráfico e exportação."
+        "Curva SELIC Pré da B3 com gráficos de curva, evolução histórica e "
+        "visão 3D, análise automática em linguagem simples, cópia e exportação."
     ),
     (
-        "Tesouro Direto com visão geral, estoque e apetite do mercado, "
-        "incluindo evolução percentual por família de título."
+        "Tesouro Direto com vendas, recompras, cupons, vencimentos, estoque e "
+        "apetite do mercado por família de título, incluindo gráficos de "
+        "participação e evolução."
     ),
     (
-        "Câmbio e Reserva com histórico de 12 meses, cenário estatístico, base "
-        "100, Fibonacci e sinais de política cambial."
+        "Dólar e ouro com histórico de 12 meses, cenário estatístico, base "
+        "100, retrações de Fibonacci e sinais de política cambial."
     ),
     (
-        "Reservas Internacionais com série diária do BCB, janelas de 12 meses "
-        "ou 3 anos, indicadores de deterioração, regime e aviso de defasagem."
-    ),
-    "Calendário de feriados da B3 para resolução de dias úteis.",
-    (
-        "Linha de comando para consulta, atualização, exportação e datasets do "
-        "Tesouro, mercado e reservas."
+        "Reservas Internacionais do Brasil com série diária do BCB, janelas de "
+        "12 meses ou 3 anos, indicadores de tendência e aviso de defasagem."
     ),
     (
-        "Servidor MCP somente leitura para agentes externos, usando o cache "
-        "local."
+        "Agregado monetário M2 do BCB com janelas de 6 meses a 10 anos, base "
+        "100 e indicadores de crescimento."
     ),
     (
-        "Cache local em disco, logging diário, exportação CSV/JSON e "
-        "carregamento em segundo plano na interface."
+        "Calendário de feriados nacionais da ANBIMA para verificar dias úteis "
+        "e explicar ajustes de data."
+    ),
+    (
+        "Linha de comando para consultar, atualizar e exportar todos os dados, "
+        "além de criar atalho no desktop."
+    ),
+    (
+        "Servidor MCP somente leitura para agentes de IA e outras ferramentas "
+        "externas usarem o cache local."
+    ),
+    (
+        "Cache local em disco, registro de logs, exportação em CSV/JSON e "
+        "carregamento em segundo plano para o aplicativo abrir rapidamente."
     ),
 )
 

@@ -28,8 +28,8 @@
 ## 4. Seguranca do pipeline
 
 - [x] 4.1 Revisar todos os workflows para garantir SHA completo em todas as actions, `permissions` explicitos por workflow/job, `persist-credentials: false` em checkouts sem push e ausencia de `gh pr merge --auto`, `--force`, `--force-with-lease` ou `git push` de automacao; verificar por inspecao e por busca textual nos arquivos `.github/workflows/*.yml`.
-- [ ] 4.2 Garantir que segredos e tokens nunca sejam ecoados, passados por argumento de CLI/URL ou expostos com `set -x`, e que o token do App venha de fonte ja mascarada; se houver token derivado dinamicamente, adicionar `::add-mask::`; verificar os workflows e auditar os logs da primeira execucao do release-please, incluindo o token stateless `ghs_` (~520 caracteres, JWT) sem suposicoes de tamanho/regex.
-- [ ] 4.3 Verificar que o workflow de release-please nao concede escrita ao `GITHUB_TOKEN` e que apenas o job de upload do workflow de build tem `contents: write`; confirmar que logs de execucao nao contem o installation token nem a private key.
+- [x] 4.2 Garantir que segredos e tokens nunca sejam ecoados, passados por argumento de CLI/URL ou expostos com `set -x`, e que o token do App venha de fonte ja mascarada; se houver token derivado dinamicamente, adicionar `::add-mask::`; verificar os workflows e auditar os logs da primeira execucao do release-please, incluindo o token stateless `ghs_` (~520 caracteres, JWT) sem suposicoes de tamanho/regex.
+- [x] 4.3 Verificar que o workflow de release-please nao concede escrita ao `GITHUB_TOKEN` e que apenas o job de upload do workflow de build tem `contents: write`; confirmar que logs de execucao nao contem o installation token nem a private key.
 - [x] 4.4 Remover o secret `RELEASE_TOKEN` e revogar a PAT existente na conta GitHub; verificar com `gh secret list` que o secret nao existe mais e confirmar na conta/API que a PAT foi revogada.
 
 ## 5. Documentacao e politica

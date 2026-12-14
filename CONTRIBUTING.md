@@ -6,7 +6,9 @@ acompanhar o processo de release.
 
 Ao participar, siga o [Código de Conduta](CODE_OF_CONDUCT.md).
 
-## Para usuários: abrindo issues
+---
+
+## 🧑‍💻 Para usuários: abrindo issues
 
 Antes de abrir uma issue, procure uma existente na
 [lista de issues](https://github.com/amaurycarvalho/b3-selic-pre/issues).
@@ -22,7 +24,9 @@ Ao abrir uma issue, inclua:
 
 Use as issues para relatar bugs, sugerir melhorias e tirar dúvidas sobre o uso.
 
-## Para desenvolvedores: preparando o ambiente
+---
+
+## 👨‍🔧 Para desenvolvedores: preparando o ambiente
 
 ### Baixando o código fonte
 
@@ -66,10 +70,11 @@ Verificações individuais: `make complexity`, `make duplication`,
 `make mutation-check` e `make security`. Saiba mais em
 [Quality Gate](docs/adrs/ADR-002.md).
 
-O CI executa `commit-lint` e `quality-gate` completo em Python 3.12 e 3.13 nas
-pull requests para `main`. Em pushes de branches (exceto `main` e a branch do
-release-please), executa em sequência `branch-lint` → `branch-complexity` →
-`branch-test` (3.12 e 3.13).
+O CI executa `commit-lint` e `quality-gate` nas pull requests para `main`:
+`make quality-gate` completo em Python 3.12 e `make test` em Python 3.13, para
+evitar duplicar lint, complexity, duplication e security entre versões. Em pushes
+de branches (exceto `main` e branches `release-please--*`), executa em sequência
+`branch-lint` → `branch-complexity` → `branch-test` (3.12 e 3.13).
 
 ### Mutation testing
 
@@ -143,11 +148,13 @@ O tipo do commit define a próxima versão
 - `docs`, `chore`, `ci`, `test`, `refactor`, `build` e `style` não geram
   release por si sós.
 
-### Keep a Changelog e release-please
+### Estratégia de release: release-please e Keep a Changelog
 
-O `CHANGELOG.md` é mantido automaticamente pelo release-please no formato
-[Keep a Changelog](https://keepachangelog.com/) e não deve ser editado à mão. O
-histórico anterior à adoção do release-please está em `CHANGELOG-ARCHIVE.md`.
+O projeto usa o [release-please](https://github.com/googleapis/release-please)
+como estratégia de release. Ele mantém o `CHANGELOG.md` automaticamente no
+formato [Keep a Changelog](https://keepachangelog.com/), que não deve ser editado
+à mão. O histórico anterior à adoção do release-please está em
+`CHANGELOG-ARCHIVE.md`.
 
 Após o merge em `main`, `.github/workflows/release-please.yml` calcula a próxima
 versão, atualiza o changelog e abre ou atualiza a PR de release
@@ -157,13 +164,6 @@ pelo mantenedor; auto-merge é desabilitado e não existem branches
 `chore/release` ou `release/vX.Y.Z`. Como o repositório tem um único mantenedor
 humano, o ruleset da `main` não exige aprovação humana nem code owner review
 (decisão registrada no [ADR-003](docs/adrs/ADR-003.md)).
-
-O workflow usa o GitHub App `b3-selic-pre-release` com `RELEASE_APP_CLIENT_ID`,
-`RELEASE_APP_ID` e o secret `RELEASE_APP_PRIVATE_KEY` no environment
-`release-automation`, restrito a `main`; não há PAT. Quando a GitHub Release é
-publicada, `.github/workflows/release-build.yml` constrói os binários de Linux,
-Windows e macOS e os anexa com `gh release upload`. Não edite versão, changelog,
-tag ou release manualmente.
 
 ### Commit trailers
 

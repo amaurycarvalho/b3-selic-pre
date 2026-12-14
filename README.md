@@ -6,7 +6,7 @@ Apresenta a curva futura de juros (taxa referencial SELIC) conforme a B3, movime
 
 ---
 
-## Funcionalidades
+## 📊 Funcionalidades
 
 - Interface gráfica em abas para consultar SELIC Pré, Tesouro Direto, Dólar e Ouro (Câmbio e Reserva), Reservas Internacionais, Monetário (M2), Feriados e Sobre.
 - Curva SELIC Pré da B3 com gráficos de curva, evolução histórica e visão 3D, análise automática em linguagem simples, cópia e exportação.
@@ -18,6 +18,8 @@ Apresenta a curva futura de juros (taxa referencial SELIC) conforme a B3, movime
 - Linha de comando para consultar, atualizar e exportar todos os dados, além de criar atalho no desktop.
 - Servidor MCP somente leitura para agentes de IA e outras ferramentas externas usarem o cache local.
 - Cache local em disco, registro de logs, exportação em CSV/JSON e carregamento em segundo plano para o aplicativo abrir rapidamente.
+
+---
 
 ## 🧑‍💻 Para Usuários
 
@@ -59,21 +61,21 @@ Substitua `b3-selic-pre-linux` pelo nome do arquivo da sua plataforma.
 
 A CLI usa subcomandos de verbo. Os principais são:
 
-| Comando            | Uso                                                                                                                                                                      |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `consultar`        | Consulta as taxas de uma data (`--curva curta\|longa\|ambas`).                                                                                                           |
-| `atualizar`        | Carrega a evolução da curva e imprime a análise determinística.                                                                                                          |
-| `exportar`         | Exporta curvas, análise e/ou log da aplicação.                                                                                                                           |
-| `tesouro`          | Consulta vendas do Tesouro Direto (`--titulo`, `--inicio`, `--fim`, `--agregar`, `--json`, `--no-cache`, `--saida`).                                                     |
-| `tesouro-resgates` | Consulta recompras, cupons e vencimentos (`--tipo`, `--titulo`, `--inicio`, `--fim`, `--agregar`, `--json`, `--no-cache`, `--saida`).                                    |
-| `tesouro-estoque`  | Consulta o estoque mensal (`--titulo`, `--inicio`, `--fim`, `--mes`, `--agregar`, `--json`, `--no-cache`, `--saida`).                                                    |
-| `mercado`          | Consulta ou exporta dólar e ouro (`--ativo`, `--inicio`, `--fim`, `--resolucao`, `--prever`, `--formato`, `--saida`, `--no-cache`, `--atualizar`).                       |
-| `reservas`         | Consulta ou exporta as reservas internacionais do BCB SGS 13621 (`--inicio`, `--fim`, `--janela`, `--formato`, `--indicadores`, `--saida`, `--no-cache`, `--atualizar`). |
+| Comando            | Uso                                                                                                                                                                                           |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `consultar`        | Consulta as taxas de uma data (`--curva curta\|longa\|ambas`).                                                                                                                                |
+| `atualizar`        | Carrega a evolução da curva e imprime a análise determinística.                                                                                                                               |
+| `exportar`         | Exporta curvas, análise e/ou log da aplicação.                                                                                                                                                |
+| `tesouro`          | Consulta vendas do Tesouro Direto (`--titulo`, `--inicio`, `--fim`, `--agregar`, `--json`, `--no-cache`, `--saida`).                                                                          |
+| `tesouro-resgates` | Consulta recompras, cupons e vencimentos (`--tipo`, `--titulo`, `--inicio`, `--fim`, `--agregar`, `--json`, `--no-cache`, `--saida`).                                                         |
+| `tesouro-estoque`  | Consulta o estoque mensal (`--titulo`, `--inicio`, `--fim`, `--mes`, `--agregar`, `--json`, `--no-cache`, `--saida`).                                                                         |
+| `mercado`          | Consulta ou exporta dólar e ouro (`--ativo`, `--inicio`, `--fim`, `--resolucao`, `--prever`, `--formato`, `--saida`, `--no-cache`, `--atualizar`).                                            |
+| `reservas`         | Consulta ou exporta as reservas internacionais do BCB SGS 13621 (`--inicio`, `--fim`, `--janela`, `--formato`, `--indicadores`, `--saida`, `--no-cache`, `--atualizar`).                      |
 | `m2`               | Consulta ou exporta o agregado monetário M2 do BCB (`--inicio`, `--fim`, `--janela 6m\|1a\|3a\|5a\|10a`, `--formato`, `--indicadores`, `--base-100`, `--saida`, `--no-cache`, `--atualizar`). |
-| `feriados`         | Lista, consulta ou exporta o calendário de feriados nacionais da ANBIMA (`--ano`, `--data`, `--formato`, `--saida`, `--atualizar`). |
-| `mcp`              | Inicia o servidor MCP via `stdio`, somente leitura.                                                                                                                      |
-| `gui`              | Abre a interface gráfica (também é o padrão sem argumentos).                                                                                                             |
-| `criar-atalho`     | Cria o atalho no desktop e no menu de aplicações.                                                                                                                        |
+| `feriados`         | Lista, consulta ou exporta o calendário de feriados nacionais da ANBIMA (`--ano`, `--data`, `--formato`, `--saida`, `--atualizar`).                                                           |
+| `mcp`              | Inicia o servidor MCP via `stdio`, somente leitura.                                                                                                                                           |
+| `gui`              | Abre a interface gráfica (também é o padrão sem argumentos).                                                                                                                                  |
+| `criar-atalho`     | Cria o atalho no desktop e no menu de aplicações.                                                                                                                                             |
 
 Parâmetros comuns: `--data AAAA-MM-DD` (padrão: hoje), `--no-cache` e
 `--curva curta|longa|ambas`. A sintaxe antiga (`--today`, `--yearly`, `--gui`,
@@ -169,14 +171,16 @@ Consulte [CONTRIBUTING.md](CONTRIBUTING.md) para configuração do ambiente, bui
 
 ---
 
-## Fontes de Dados
+## 🧭 Fontes de Dados
 
 A aplicação consulta fontes públicas da B3, do Tesouro Transparente, do Banco
 Central (BCB SGS e Focus), da ANBIMA e do Yahoo Finance para ouro, sem
 autenticação nem telemetria. URLs, payloads, paginação, retry, cache e riscos
 estão documentados em [Fontes de dados externas](docs/misc/datasources.md).
 
-## Saiba Mais
+---
+
+## 📚 Saiba Mais
 
 - [Repositório do projeto](https://github.com/amaurycarvalho/b3-selic-pre)
 - [Releases com binários pré-compilados](https://github.com/amaurycarvalho/b3-selic-pre/releases)

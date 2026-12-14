@@ -68,6 +68,58 @@ def test_release_commit_with_github_pull_request_suffix_is_parsed() -> None:
     assert commit.release_version == "1.3.0"
 
 
+def test_release_please_title_is_parsed() -> None:
+    commit = parse_message("chore(main): release b3-selic-pre v1.5.0")
+
+    assert commit.is_release is True
+    assert commit.release_version == "1.5.0"
+    assert commit.scope == "main"
+
+
+def test_release_please_title_without_v_and_with_pr_suffix_is_parsed() -> None:
+    commit = parse_message("chore(main): release b3-selic-pre 1.5.0 (#42)")
+
+    assert commit.is_release is True
+    assert commit.release_version == "1.5.0"
+
+
+def test_release_please_title_without_component_is_parsed() -> None:
+    commit = parse_message("chore(main): release 1.5.0")
+
+    assert commit.is_release is True
+    assert commit.release_version == "1.5.0"
+
+
+def test_release_please_footer_is_validated_as_release_body() -> None:
+    body = (
+        "This PR was generated with Release Please. See documentation.\n\n"
+        "Assisted-by: release-please"
+    )
+
+    assert parse_trailers(body) == {"Assisted-by": ("release-please",)}
+    assert validate_message(
+        f"chore(main): release b3-selic-pre v1.5.0\n\n{body}"
+    ) == []
+
+
+def test_release_please_commit_allows_github_actions_bot_coauthor() -> None:
+    message = (
+        "chore(main): release b3-selic-pre v1.5.0 (#42)\n\n"
+        "This PR was generated with Release Please. See documentation.\n\n"
+        "Assisted-by: release-please\n\n"
+        "Co-authored-by: github-actions[bot] "
+        "<41898282+github-actions[bot]@users.noreply.github.com>"
+    )
+
+    assert validate_message(message) == []
+
+
+def test_chore_title_without_release_version_is_not_release() -> None:
+    commit = parse_message("chore(main): release documentation")
+
+    assert commit.is_release is False
+
+
 def test_release_commit_allows_github_actions_bot_coauthor() -> None:
     message = (
         "chore(release): v1.3.0 (#42)\n\n"

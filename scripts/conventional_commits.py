@@ -30,7 +30,12 @@ HEADER_PATTERN = re.compile(
 TRAILER_PATTERN = re.compile(r"^(?P<token>[A-Za-z][A-Za-z0-9-]*):\s*(?P<value>.+)$")
 COAUTHOR_PATTERN = re.compile(r"^(?P<name>.+?)\s*<(?P<email>[^<>]+)>$")
 RELEASE_PATTERN = re.compile(
-    r"^chore\(release\):\s*v(?P<version>\d+\.\d+\.\d+)(?:\s+\(#\d+\))?$"
+    r"^(?:"
+    r"chore\(release\):\s*v(?P<legacy_version>\d+\.\d+\.\d+)"
+    r"|"
+    r"chore\([^()\r\n]+\):\s+release(?:\s+\S+)?\s+v?"
+    r"(?P<release_please_version>\d+\.\d+\.\d+)"
+    r")(?:\s+\(#\d+\))?$"
 )
 GITHUB_ACTIONS_BOT_COAUTHOR = (
     "github-actions[bot] "
@@ -120,6 +125,12 @@ def parse_message(text: str) -> ConventionalCommit:
         BREAKING_FOOTER_PATTERN.search(body)
     )
 
+    release_version = None
+    if release:
+        release_version = release.group("legacy_version") or release.group(
+            "release_please_version"
+        )
+
     return ConventionalCommit(
         subject=subject,
         body=body,
@@ -128,7 +139,7 @@ def parse_message(text: str) -> ConventionalCommit:
         description=header.group("description") if header else subject,
         breaking=breaking,
         trailers=trailers,
-        release_version=release.group("version") if release else None,
+        release_version=release_version,
     )
 
 

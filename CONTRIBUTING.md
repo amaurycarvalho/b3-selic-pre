@@ -39,10 +39,11 @@ A autoria usa dois trailers distintos:
 - `Co-authored-by: Nome <email>` somente para coautores humanos;
 - `Assisted-by: <ferramenta-ou-agente>` para ferramentas e agentes de IA.
 
-Exceção: em commits automáticos `chore(release): vX.Y.Z`, o GitHub pode
-adicionar `Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>`.
+Exceção: em commits automáticos de release do release-please, como
+`chore(main): release b3-selic-pre vX.Y.Z`, o GitHub pode adicionar
+`Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>`.
 A validação ignora esse trailer específico apenas nesses commits de release; a
-automação continua creditada com `Assisted-by:`.
+automação continua creditada com `Assisted-by: release-please`.
 
 Valide a mensagem localmente com:
 
@@ -52,10 +53,20 @@ Valide a mensagem localmente com:
 
 ### Release
 
-Após o merge em `main`, o workflow de release calcula a versão, atualiza o
-`CHANGELOG.md` no formato [Keep a Changelog](https://keepachangelog.com/) e abre
-a PR `chore(release): vX.Y.Z`. Quando essa PR é integrada, o CI constrói os
-binários, cria a tag `vX.Y.Z` e a branch histórica `release/vX.Y.Z`, e publica a
-GitHub Release. Não edite versão ou changelog manualmente.
+O release é automatizado pelo release-please em
+`.github/workflows/release-please.yml`, autenticado pelo GitHub App
+`b3-selic-pre-release` (variável `RELEASE_APP_ID` e secret
+`RELEASE_APP_PRIVATE_KEY` no environment `release-automation`, restrito a
+`main`); não há PAT.
+
+Após o merge em `main`, o release-please abre ou atualiza a PR
+`chore(main): release b3-selic-pre vX.Y.Z`, com versão, data,
+`CHANGELOG.md` e rodapé `Assisted-by: release-please`. A PR aguarda revisão e
+aprovação de um code owner humano e é integrada por Squash and Merge; auto-merge
+é desabilitado e não existem branches `chore/release` ou `release/vX.Y.Z`.
+Quando a GitHub Release é publicada, `.github/workflows/release-build.yml`
+constrói os binários de Linux, Windows e macOS e os anexa com
+`gh release upload`. Não edite versão, changelog, tag ou release manualmente;
+documentação, chores e refatorações não geram release por si sós.
 
 Detalhes em [ADR-003](docs/adrs/ADR-003.md).

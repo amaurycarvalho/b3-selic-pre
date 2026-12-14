@@ -196,6 +196,17 @@ Verificações individuais: `make complexity`, `make duplication`, `make mutatio
 Consulte [CONTRIBUTING.md](CONTRIBUTING.md) para reportar issues e para o
 fluxo de pull requests, commits e release.
 
+### Release
+
+O release-please gera versão, `CHANGELOG.md`, PR de release, tag `vX.Y.Z` e
+GitHub Release usando o GitHub App `b3-selic-pre-release` no workflow
+`.github/workflows/release-please.yml`. A PR de release
+(`chore(main): release b3-selic-pre vX.Y.Z`) exige revisão e aprovação humana de
+code owner e Squash and Merge; auto-merge é desabilitado e não há branches
+`chore/release` ou `release/vX.Y.Z`. Após a publicação da release, o workflow
+`.github/workflows/release-build.yml` constrói os binários de Linux, Windows e
+macOS e os anexa via `gh release upload`.
+
 ### Mutation testing
 
 Garanta que tudo esteja instalado:

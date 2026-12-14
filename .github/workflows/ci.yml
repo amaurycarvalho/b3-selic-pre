@@ -1,120 +1,53 @@
 name: CI
 
 on:
-  push:
-    branches-ignore:
-      - chore/release
-      - "release/v*"
   pull_request:
     branches: [main]
-  workflow_call:
-    inputs:
-      ref:
-        description: Git ref or commit SHA to check out
-        required: false
-        type: string
-        default: ""
-      run_quality_gate:
-        description: Run the full quality gate instead of the push checks
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   commit-lint:
-    if: github.event_name != 'push' || (github.event.deleted == false && github.ref_name != 'chore/release')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref || github.ref }}
           fetch-depth: 0
-      - uses: actions/setup-python@v7
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - name: Validate pull request title and body
-        if: github.event_name == 'pull_request'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python -m scripts.check_commit_message --title "$PR_TITLE" --body "$PR_BODY"
       - name: Validate pull request commits
-        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python -m scripts.check_commit_message --range "$BASE_SHA..$HEAD_SHA"
-      - name: Validate pushed commits
-        if: github.event_name == 'push' && github.event.after != '0000000000000000000000000000000000000000'
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
-          AFTER_SHA: ${{ github.event.after }}
-        run: |
-          if [ -n "$BEFORE_SHA" ] \
-            && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
-            && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-            python -m scripts.check_commit_message --range "$BEFORE_SHA..$AFTER_SHA"
-          else
-            python -m scripts.check_commit_message --message "$(git log -1 --format=%B "$AFTER_SHA")"
-          fi
-
-  lint:
-    if: github.event_name == 'push' && github.event.deleted == false && github.ref_name != 'chore/release' && inputs.run_quality_gate != true
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Install dependencies
-        run: make install
-      - name: Lint
-        run: make lint
-
-  test:
-    if: github.event_name == 'push' && github.event.deleted == false && github.ref_name != 'chore/release' && inputs.run_quality_gate != true
-    runs-on: ubuntu-latest
-    needs: lint
-    strategy:
-      matrix:
-        python-version: ["3.12", "3.13"]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install dependencies
-        run: make install
-      - name: Test
-        run: make test
 
   quality-gate:
-    if: github.event_name == 'pull_request' || inputs.run_quality_gate == true
     runs-on: ubuntu-latest
     needs: commit-lint
     strategy:
       matrix:
         python-version: ["3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref || github.ref }}
-      - uses: actions/setup-python@v7
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Cache virtual environment
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .venv
           key: venv-${{ runner.os }}-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
@@ -123,7 +56,13 @@ jobs:
       - name: Run quality gate
         run: make quality-gate
       - name: Upload coverage report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-${{ matrix.python-version }}
           path: coverage.xml
+      - name: Upload mutation report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-report-${{ matrix.python-version }}
+          path: mutation_report.html
+          if-no-files-found: ignore

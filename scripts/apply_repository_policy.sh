@@ -7,7 +7,9 @@ if ! command -v gh >/dev/null 2>&1; then
 fi
 
 REPO="${1:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}"
-RULESET_NAME="main-protection"
+MAIN_RULESET_NAME="main-protection"
+TAG_RULESET_NAME="release-tags-protection"
+LEGACY_RULESET_NAME="Protect main - Require PR"
 
 echo "Applying repository policy to $REPO"
 
@@ -15,24 +17,34 @@ gh api --method PATCH "repos/$REPO" \
   -F allow_squash_merge=true \
   -F allow_merge_commit=false \
   -F allow_rebase_merge=false \
-  -F allow_auto_merge=true \
+  -F allow_auto_merge=false \
   -F delete_branch_on_merge=true >/dev/null
-echo "  ✓ Squash-only merges, auto-merge enabled, branches deleted on merge"
+echo "  ✓ Squash-only merges, auto-merge disabled, branches deleted on merge"
 
-RULESET_ID="$(
+LEGACY_IDS="$(
   gh api "repos/$REPO/rulesets" \
-    --jq ".[] | select(.name == \"$RULESET_NAME\") | .id" \
-    | head -n1 || true
+    --jq ".[] | select(.name == \"$LEGACY_RULESET_NAME\") | .id" || true
 )"
+if [ -n "$LEGACY_IDS" ]; then
+  while IFS= read -r legacy_id; do
+    [ -z "$legacy_id" ] && continue
+    gh api --method DELETE "repos/$REPO/rulesets/$legacy_id" >/dev/null
+    echo "  ✓ Legacy ruleset $LEGACY_RULESET_NAME removed (id $legacy_id)"
+  done <<<"$LEGACY_IDS"
+else
+  echo "  ✓ Legacy ruleset $LEGACY_RULESET_NAME absent"
+fi
 
-PAYLOAD="$(mktemp)"
-trap 'rm -f "$PAYLOAD"' EXIT
+MAIN_PAYLOAD="$(mktemp)"
+TAG_PAYLOAD="$(mktemp)"
+trap 'rm -f "$MAIN_PAYLOAD" "$TAG_PAYLOAD"' EXIT
 
-cat >"$PAYLOAD" <<'JSON'
+cat >"$MAIN_PAYLOAD" <<'JSON'
 {
   "name": "main-protection",
   "target": "branch",
   "enforcement": "active",
+  "bypass_actors": [],
   "conditions": {
     "ref_name": {
       "include": ["refs/heads/main"],
@@ -46,10 +58,10 @@ cat >"$PAYLOAD" <<'JSON'
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 0,
+        "required_approving_review_count": 1,
         "dismiss_stale_reviews_on_push": true,
-        "require_code_owner_review": false,
-        "require_last_push_approval": false,
+        "require_code_owner_review": true,
+        "require_last_push_approval": true,
         "required_review_thread_resolution": true,
         "allowed_merge_methods": ["squash"]
       }
@@ -70,14 +82,85 @@ cat >"$PAYLOAD" <<'JSON'
 }
 JSON
 
-if [ -n "$RULESET_ID" ]; then
-  gh api --method PUT "repos/$REPO/rulesets/$RULESET_ID" --input "$PAYLOAD" >/dev/null
-  echo "  ✓ Ruleset $RULESET_NAME updated (id $RULESET_ID)"
-else
-  gh api --method POST "repos/$REPO/rulesets" --input "$PAYLOAD" >/dev/null
-  echo "  ✓ Ruleset $RULESET_NAME created"
+RELEASE_APP_ID="${RELEASE_APP_ID:-}"
+if [ -z "$RELEASE_APP_ID" ]; then
+  RELEASE_APP_ID="$(
+    gh api "repos/$REPO/environments/release-automation/variables/RELEASE_APP_ID" \
+      --jq .value 2>/dev/null || true
+  )"
 fi
 
+if [[ "$RELEASE_APP_ID" =~ ^[0-9]+$ ]]; then
+  cat >"$TAG_PAYLOAD" <<JSON
+{
+  "name": "$TAG_RULESET_NAME",
+  "target": "tag",
+  "enforcement": "active",
+  "bypass_actors": [
+    {
+      "actor_id": $RELEASE_APP_ID,
+      "actor_type": "Integration",
+      "bypass_mode": "always"
+    }
+  ],
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/tags/v*"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    { "type": "creation" },
+    { "type": "deletion" },
+    { "type": "non_fast_forward" }
+  ]
+}
+JSON
+  TAG_CREATION_NOTE="creation restricted to GitHub App $RELEASE_APP_ID"
+else
+  cat >"$TAG_PAYLOAD" <<'JSON'
+{
+  "name": "release-tags-protection",
+  "target": "tag",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/tags/v*"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" }
+  ]
+}
+JSON
+  TAG_CREATION_NOTE="creation restriction pending RELEASE_APP_ID"
+fi
+
+upsert_ruleset() {
+  local name="$1"
+  local payload="$2"
+  local ruleset_id
+  ruleset_id="$(
+    gh api "repos/$REPO/rulesets" \
+      --jq ".[] | select(.name == \"$name\") | .id" \
+      | head -n1 || true
+  )"
+  if [ -n "$ruleset_id" ]; then
+    gh api --method PUT "repos/$REPO/rulesets/$ruleset_id" --input "$payload" >/dev/null
+    echo "  ✓ Ruleset $name updated (id $ruleset_id)"
+  else
+    gh api --method POST "repos/$REPO/rulesets" --input "$payload" >/dev/null
+    echo "  ✓ Ruleset $name created"
+  fi
+}
+
+upsert_ruleset "$MAIN_RULESET_NAME" "$MAIN_PAYLOAD"
+upsert_ruleset "$TAG_RULESET_NAME" "$TAG_PAYLOAD"
+echo "  ✓ Tag protection v* active ($TAG_CREATION_NOTE)"
+
 echo
-echo "Repository policy applied. Configure a fine-grained RELEASE_TOKEN secret"
-echo "with contents and pull-requests write access for fully automatic releases."
+echo "Repository policy applied. Configure the release-automation environment with"
+echo "RELEASE_APP_ID variable and RELEASE_APP_PRIVATE_KEY secret for the GitHub App."

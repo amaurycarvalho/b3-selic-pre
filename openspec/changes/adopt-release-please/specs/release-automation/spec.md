@@ -26,7 +26,7 @@ O release-please SHALL derivar a próxima versão semântica dos commits convenc
 
 ### Requirement: Release PR automática
 
-Após push em `main` ou `workflow_dispatch` em `main`, o release-please SHALL criar ou atualizar uma PR de release contra `main` usando o GitHub App, com título e corpo no formato padrão da ferramenta, label `autorelease: pending`, versão atualizada e `CHANGELOG.md` gerenciado. A PR SHALL ser integrada por Squash and Merge após revisão humana; auto-merge SHALL NOT ser habilitado. O `pull-request-footer` SHALL conter `Assisted-by: release-please`.
+Após push em `main` ou `workflow_dispatch` em `main`, o release-please SHALL criar ou atualizar uma PR de release contra `main` usando o GitHub App, com título/corpo padrão, label `autorelease: pending`, versão, `CHANGELOG.md` e rodapé `Assisted-by: release-please`. A PR SHALL ser integrada por Squash and Merge manualmente pelo mantenedor; auto-merge SHALL NOT ser habilitado e não há aprovação humana obrigatória no ruleset por haver um único mantenedor.
 
 #### Scenario: Primeira PR de release
 
@@ -101,7 +101,7 @@ O repositório SHALL aceitar alterações em `main` somente por pull request int
 - `main` SHALL ter histórico linear.
 - Merge commits, rebase merge e push direto em `main` SHALL ser bloqueados pela proteção de branch/ruleset.
 - Toda alteração SHALL partir de uma branch e ser integrada por PR.
-- A revisão humana da PR de release SHALL ser obrigatória antes do merge.
+- O merge da PR de release SHALL ser manual, executado pelo mantenedor; auto-merge SHALL NOT ser usado.
 
 #### Scenario: Push direto bloqueado
 

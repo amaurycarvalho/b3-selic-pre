@@ -4,9 +4,10 @@
 
 - [x] 1.1 Criar o GitHub App `b3-selic-pre-release` com webhook desabilitado, permissoes `Contents: Read and write`, `Pull requests: Read and write` e `Issues: Read and write` somente se exigido pelas labels; instalar apenas em `amaurycarvalho/b3-selic-pre` e gerar a private key; verificar no GitHub que o App nao tem permissoes de Actions/Workflows/Administration/Secrets.
 - [x] 1.2 Armazenar `RELEASE_APP_ID` como variable e `RELEASE_APP_PRIVATE_KEY` como secret do environment `release-automation` restrito ao branch `main`; verificar com `gh api repos/amaurycarvalho/b3-selic-pre/environments` e `gh secret list` que o secret nao esta exposto globalmente.
-- [x] 1.3 Adicionar `CODEOWNERS` com um revisor humano responsavel por `main`/release; verificar que o arquivo e reconhecido pelo repositorio e nao inclui o bot como code owner.
-- [x] 1.4 Atualizar `scripts/apply_repository_policy.sh` para o novo ruleset unico da `main` (PR obrigatoria, aprovacao humana minima 1, `require_code_owner_review`, dismiss stale, last push approval, thread resolution, linear history, checks `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`, sem `bypass_actors`, sem auto-merge) e remover o ruleset legado `Protect main - Require PR`; verificar com `gh api repos/amaurycarvalho/b3-selic-pre/rulesets` que resta apenas um ruleset ativo sem bypass.
+- [x] 1.3 Adicionar `CODEOWNERS` com um mantenedor humano responsavel por `main`/release, mantendo-o como indicacao informativa sem bloquear merge; verificar que o arquivo e reconhecido pelo repositorio e nao inclui o bot como code owner.
+- [x] 1.4 Atualizar `scripts/apply_repository_policy.sh` para o novo ruleset unico da `main` (PR obrigatoria, `required_approving_review_count: 0`, `require_code_owner_review: false`, `require_last_push_approval: false`, `require_extra_approval_for_unattributed_changes: false` por decisao registrada de mantenedor unico, dismiss stale, thread resolution, linear history, checks `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`, sem `bypass_actors`, sem auto-merge) e remover o ruleset legado `Protect main - Require PR`; verificar com `gh api repos/amaurycarvalho/b3-selic-pre/rulesets` que resta apenas um ruleset ativo sem bypass.
 - [x] 1.5 Configurar ruleset de tags `v*` bloqueando atualizacao/exclusao e restringindo criacao a automacao quando suportado; verificar com `gh api repos/amaurycarvalho/b3-selic-pre/rulesets` que o ruleset de tags esta ativo e que `allow_auto_merge` esta `false`.
+- [x] 1.6 Armazenar `RELEASE_APP_CLIENT_ID` como variable do environment `release-automation` com o Client ID do GitHub App (nao o App ID numerico) e usar `client-id` em `.github/workflows/release-please.yml`, mantendo `RELEASE_APP_ID` para o bypass de tags; verificar que o warning de `app-id` depreciado nao aparece.
 
 ## 2. Configuracao do release-please e arquivos de versao
 
@@ -33,18 +34,18 @@
 
 ## 5. Documentacao e politica
 
-- [x] 5.1 Atualizar `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `docs/adrs/ADR-003.md` (ou criar novo ADR supersedendo-o) e `.agents/skills/git-branch-pr-lifecycle/SKILL.md` para descrever o fluxo release-please, GitHub App, revisao humana, ausencia de `chore/release`/`release/vX.Y.Z` e `gh release upload`.
-- [x] 5.2 Atualizar `scripts/apply_repository_policy.sh` e mensagens documentais para remover referencias a PAT e refletir o ruleset com aprovacao humana, sem bypass e sem auto-merge; verificar com `bash -n scripts/apply_repository_policy.sh`.
+- [x] 5.1 Atualizar `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `docs/adrs/ADR-003.md` (ou criar novo ADR supersedendo-o) e `.agents/skills/git-branch-pr-lifecycle/SKILL.md` para descrever o fluxo release-please, GitHub App, merge manual do mantenedor, decisao registrada de mantenedor unico, ausencia de `chore/release`/`release/vX.Y.Z` e `gh release upload`.
+- [x] 5.2 Atualizar `scripts/apply_repository_policy.sh` e mensagens documentais para remover referencias a PAT e refletir o ruleset com checks obrigatorios, aprovacao humana desabilitada pela decisao de mantenedor unico, sem bypass e sem auto-merge; verificar com `bash -n scripts/apply_repository_policy.sh`.
 - [x] 5.3 Verificar que as specs/skills/documentos nao contem mais instrucoes operacionais conflitantes com `RELEASE_TOKEN`, `scripts/release_automation.py`, auto-merge ou criacao manual/automatica de `release/vX.Y.Z`; referencias historicas permitidas devem estar claramente marcadas como substituidas.
 
 ## 6. Validacao e cutover
 
 - [x] 6.1 Executar `openspec validate adopt-release-please --strict` e as validacoes do projeto diretamente relacionadas (`make lint`, `make complexity`, `pytest tests/test_conventional_commits.py` e testes de build/CLI impactados); verificar que todos passam sem warnings de validacao.
-- [ ] 6.2 Com a PR de migracao integrada por revisao humana, observar o primeiro run do release-please em `main`; verificar que commits nao liberaveis nao criam PR de release e que um commit `feat`/`fix` cria PR de release com label `autorelease: pending`, `Assisted-by: release-please`, versao/data/changelog atualizados.
-- [ ] 6.3 Verificar que a PR de release nao pode ser mergeada pelo bot nem sem aprovacao de code owner humano, que o ruleset nao tem bypass e que o auto-merge esta desabilitado; apos revisao e merge humanos, verificar tag `vX.Y.Z`, GitHub Release e anexos de Linux/Windows/macOS + `b3-selic-pre.desktop` via `gh release upload`.
+- [ ] 6.2 Com a PR de migracao integrada por merge manual do mantenedor, observar o primeiro run do release-please em `main`; verificar que commits nao liberaveis nao criam PR de release e que um commit `feat`/`fix` cria PR de release com label `autorelease: pending`, `Assisted-by: release-please`, versao/data/changelog atualizados.
+- [ ] 6.3 Verificar que o bot nao mergeia automaticamente a PR de release, que o ruleset aplica a decisao de mantenedor unico (`required_approving_review_count: 0`, code-owner/last-push/extra desabilitados), nao tem bypass e mantem auto-merge desabilitado; apos merge manual do mantenedor, verificar tag `vX.Y.Z`, GitHub Release e anexos de Linux/Windows/macOS + `b3-selic-pre.desktop` via `gh release upload`.
 - [ ] 6.4 Verificar que o workflow de build/upload pode ser reexecutado manualmente para a mesma tag sem duplicar a release e que a validacao de tag rejeita tags fora de `^v\d+\.\d+\.\d+$` ou fora de `main`.
 - [ ] 6.5 Concluida a cutover, confirmar que `RELEASE_TOKEN` e a PAT antiga estao ausentes/revogados, remover a branch legada `chore/release` e decidir/executar a limpeza das branches antigas `release/v*` preservando tags e GitHub Releases historicos.
 
 ## Workflow follow-up
 
-- Arquivar a change apos os requisitos de revisao do repositorio serem satisfeitos e verificar que as specs principais foram atualizadas pelo archive.
+- Arquivar a change apos o merge e as validacoes pos-merge serem concluidas e verificar que as specs principais foram atualizadas pelo archive.

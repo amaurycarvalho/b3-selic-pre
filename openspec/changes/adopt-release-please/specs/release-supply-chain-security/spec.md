@@ -51,13 +51,13 @@ Workflows SHALL declarar permissões explícitas no nível do workflow ou do job
 
 ### Requirement: Remoção de PAT, force-push e auto-merge
 
-O processo de release SHALL NOT usar PAT, force-push, auto-merge ou merge automático de PR de release. A automação SHALL apenas criar/atualizar a PR de release; o merge SHALL ser executado por pessoa revisora autorizada.
+O processo de release SHALL NOT usar PAT, force-push, auto-merge ou merge automático de PR de release. A automação SHALL apenas criar/atualizar a PR de release; o merge SHALL ser executado manualmente pelo mantenedor humano autorizado.
 
-#### Scenario: PR de release aguarda merge humano
+#### Scenario: PR de release aguarda merge manual
 
 - **WHEN** o release-please cria ou atualiza a PR de release
 - **THEN** nenhum workflow executa `gh pr merge` ou habilita auto-merge
-- **THEN** a PR permanece aberta até revisão e merge humanos
+- **THEN** a PR permanece aberta até merge manual do mantenedor
 
 #### Scenario: Sem force-push no fluxo de release
 
@@ -79,15 +79,22 @@ Segredos e tokens gerados dinamicamente SHALL ser mascarados antes de qualquer u
 - **WHEN** um passo gera ou transforma um token em shell
 - **THEN** o valor é mascarado com `::add-mask::` antes de ser usado ou exposto ao ambiente
 
-### Requirement: Proteção da main com revisão humana e sem bypass
+### Requirement: Proteção da main com checks obrigatórios e sem bypass
 
-A branch `main` SHALL ter ruleset ativo exigindo pull request, pelo menos uma aprovação de revisor humano, revisão de code owner humano, dispensa de revisões antigas em novo push, aprovação do último push, histórico linear e checks obrigatórios. O ruleset SHALL NOT ter `bypass_actors`, e o auto-merge SHALL estar desabilitado.
+A branch `main` SHALL ter ruleset ativo exigindo pull request, checks obrigatorios `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`, resolucao de threads, historico linear e bloqueio de deletion/non-fast-forward, sem `bypass_actors` e com auto-merge desabilitado. Por ter um unico mantenedor humano, o ruleset SHALL usar `required_approving_review_count: 0` e desabilitar `require_code_owner_review`, `require_last_push_approval` e `require_extra_approval_for_unattributed_changes`.
 
-#### Scenario: Bot não consegue mergear a própria PR
+#### Scenario: Decisão de mantenedor único aplicada
 
-- **WHEN** a PR de release criada pelo GitHub App está com checks verdes e sem aprovação humana
-- **THEN** o merge é bloqueado pela proteção da `main`
-- **THEN** apenas uma aprovação de code owner humano libera o merge
+- **WHEN** o ruleset da `main` é inspecionado
+- **THEN** `required_approving_review_count` é `0`
+- **THEN** `require_code_owner_review`, `require_last_push_approval` e `require_extra_approval_for_unattributed_changes` estão desabilitados
+- **THEN** checks obrigatórios, histórico linear, Squash and Merge e ausência de bypass permanecem ativos
+
+#### Scenario: PR de release aguarda merge manual
+
+- **WHEN** a PR de release criada pelo GitHub App está com checks verdes
+- **THEN** o merge não é automático e nenhum workflow executa merge
+- **THEN** o mantenedor humano executa o Squash and Merge manualmente
 
 #### Scenario: Ruleset legado com bypass removido
 
@@ -112,7 +119,13 @@ Tags que correspondem a `v*` SHALL ser protegidas contra atualização e exclus�
 
 ### Requirement: Documentação e segredos de ambiente
 
-O ID do GitHub App SHALL ser armazenado como variável e a private key como secret do environment `release-automation`, restrito a deploys do branch `main`; o secret antigo de PAT SHALL ser removido do repositório e a PAT correspondente revogada.
+O Client ID e o App ID numérico do GitHub App SHALL ser armazenados como variáveis e a private key como secret do environment `release-automation`, restrito a deploys do branch `main`; o secret antigo de PAT SHALL ser removido do repositório e a PAT correspondente revogada.
+
+#### Scenario: Client ID usado na action
+
+- **WHEN** o workflow `.github/workflows/release-please.yml` é inspecionado
+- **THEN** `actions/create-github-app-token` recebe `client-id` de `RELEASE_APP_CLIENT_ID`
+- **THEN** o input depreciado `app-id` não é usado
 
 #### Scenario: Private key restrita ao environment
 

@@ -10,7 +10,7 @@ Restricoes relevantes:
 - o projeto e Python com `src/` layout e versao em `pyproject.toml` e `src/b3_selic_pre/__init__.py`;
 - `__release_date__` e exibido no dialogo About e deve continuar atualizando;
 - a politica de trailers exige `Assisted-by:` para automacao/agentes;
-- a `main` deve continuar protegida por checks obrigatorios e agora tambem por revisao humana;
+- a `main` deve continuar protegida por checks obrigatorios, merge manual e sem bypass; como o repositorio tem um unico mantenedor humano, nao havera aprovacao humana/code owner obrigatoria no ruleset (decisao registrada);
 - as actions devem ser fixadas por SHA e o fluxo nao pode mais depender de PAT.
 
 ## Goals / Non-Goals
@@ -84,7 +84,7 @@ Criar `.github/workflows/release-please.yml` com:
 - gatilhos `push` em `main` e `workflow_dispatch`;
 - `permissions: contents: read` no workflow;
 - `environment: release-automation` para acessar `RELEASE_APP_PRIVATE_KEY`;
-- action `actions/create-github-app-token` fixada por SHA, com `app-id` vindo de `vars.RELEASE_APP_ID`, `private-key` do secret do environment e `repositories` restrito ao repositorio atual;
+- action `actions/create-github-app-token` fixada por SHA, com `client-id` vindo de `vars.RELEASE_APP_CLIENT_ID`, `private-key` do secret do environment e `repositories` restrito ao repositorio atual; o `RELEASE_APP_ID` numerico permanece como variable para o bypass de criacao de tags no ruleset;
 - action `googleapis/release-please-action` fixada por SHA recebendo somente `token`, `config-file` e `manifest-file`.
 
 O App tem `Contents: Read and write`, `Pull requests: Read and write` e `Issues: Read and write` (se necessario para as labels `autorelease: pending/tagged`) e e instalado somente neste repositorio. Nao havera fallback para PAT.
@@ -121,7 +121,7 @@ Todas as actions serao fixadas por SHA. O `GITHUB_TOKEN` do job de upload e efem
 - fixar todas as actions por SHA completo de 40 caracteres, com comentario de versao e atualizacao via Dependabot/Renovate;
 - remover o PAT `RELEASE_TOKEN`, revogar a PAT na conta e apagar o secret;
 - remover auto-merge (`allow_auto_merge=false`) e qualquer `gh pr merge --auto`/force-push;
-- ruleset unico da `main`: PR obrigatoria, `required_approving_review_count >= 1`, `require_code_owner_review: true` com `CODEOWNERS` humano, `dismiss_stale_reviews_on_push: true`, `require_last_push_approval: true`, `required_review_thread_resolution: true`, historico linear, sem `bypass_actors`, checks obrigatorios `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`;
+- ruleset unico da `main`: PR obrigatoria, `required_approving_review_count: 0`, `require_code_owner_review: false`, `require_last_push_approval: false`, `require_extra_approval_for_unattributed_changes: false`, `dismiss_stale_reviews_on_push: true`, `required_review_thread_resolution: true`, historico linear, sem `bypass_actors`, checks obrigatorios `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`; excecao justificada por mantenedor unico e `CODEOWNERS` apenas informativo;
 - ruleset de tags `v*` bloqueando atualizacao/exclusao e restringindo criacao a automacao quando suportado;
 - remover o ruleset legado `Protect main - Require PR` com bypass de RepositoryRole;
 - mascarar tokens: usar apenas fontes ja mascaradas (`secrets.*`/output do `create-github-app-token`), nunca ecoar tokens, nao usar `set -x` em passos com credenciais, nao passar token em CLI/URL, e aplicar `::add-mask::` a tokens derivados dinamicamente;
@@ -137,6 +137,10 @@ O release-please gerencia tag e GitHub Release e nao cria branches historicas. A
 
 O spec importa `__version__` de `b3_selic_pre` e usa o valor em `CFBundleShortVersionString`/`CFBundleVersion`, eliminando literais duplicados que o release-please nao atualizaria.
 
+### 11. Excecao de mantenedor unico na protecao da main
+
+**Decisao registrada em 2026-12-14:** o repositorio tem um unico mantenedor humano (`amaurycarvalho`); portanto o ruleset `main-protection` usa `required_approving_review_count: 0`, `require_code_owner_review: false`, `require_last_push_approval: false` e `require_extra_approval_for_unattributed_changes: false`. O `.github/CODEOWNERS` permanece como indicacao de responsabilidade, mas nao bloqueia merge. Continuam obrigatorios: PR, checks `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`, resolucao de threads, historico linear, bloqueio de deletion/non-fast-forward, Squash and Merge, ausencia de `bypass_actors` e auto-merge desabilitado. O merge da PR de release e manual pelo mantenedor. Revisar quando houver um segundo mantenedor com permissao de revisao.
+
 ## Risks / Trade-offs
 
 - [Issue #1225 pode expor o input de token em logs da action] → usar token ja mascarado, nunca derivar/imprimir token em shell, fixar a action por SHA, monitorar atualizacoes e auditar logs de execucao.
@@ -144,7 +148,7 @@ O spec importa `__version__` de `b3_selic_pre` e usa o valor em `CFBundleShortVe
 - [Mudanca de cadencia: `docs`/`chore`/`ci` deixam de gerar release] → atualizar specs/ADR/documentacao e comunicar a mudanca; e o comportamento padrao do release-please.
 - [Changelog legado incompativel com o formato do release-please] → arquivar em `CHANGELOG-ARCHIVE.md` antes do primeiro release novo e validar a PR de release.
 - [Data do updater generico usa a data do runner/timezone] → aceitar formato UTC do runner ou documentar; validar na primeira PR de release.
-- [`require_last_push_approval` pode invalidar revisao quando release-please atualiza a PR] → revisar a PR apos a ultima atualizacao; o custo de latencia e aceito em troca de seguranca.
+- [Mantenedor unico sem aprovacao obrigatoria na `main`] → decisao registrada em 2026-12-14; mitigada por checks obrigatorios, merge manual, auto-merge desabilitado, ausencia de bypass, historico linear e protecao de tags; revisar quando houver segundo mantenedor.
 - [GitHub App pode precisar de `Issues: RW` para labels] → validar em teste; conceder apenas se necessario e restringir instalacao ao repositorio.
 - [Remocao de `regex de release` antiga pode quebrar validacao de commits antigos] → testes unitarios atualizados para titulos antigos e do release-please.
 - [Workflow de build disparado por release fora do padrao] → validacao de regex e ancestralidade em `main` antes do build/upload.
@@ -153,11 +157,11 @@ O spec importa `__version__` de `b3_selic_pre` e usa o valor em `CFBundleShortVe
 
 ## Migration Plan
 
-1. Criar o GitHub App `b3-selic-pre-release`, instalar apenas neste repositorio, conceder permissoes minimas e gerar private key. Armazenar `RELEASE_APP_ID` em variable e `RELEASE_APP_PRIVATE_KEY` em secret do environment `release-automation` restrito a `main`.
-2. Adicionar `CODEOWNERS` com revisor humano; atualizar `scripts/apply_repository_policy.sh` e aplicar um unico ruleset da `main` com aprovacao humana, sem bypass, sem auto-merge e com checks obrigatorios; remover o ruleset legado; aplicar ruleset de tags `v*`.
+1. Criar o GitHub App `b3-selic-pre-release`, instalar apenas neste repositorio, conceder permissoes minimas e gerar private key. Armazenar `RELEASE_APP_CLIENT_ID` e `RELEASE_APP_ID` em variables e `RELEASE_APP_PRIVATE_KEY` em secret do environment `release-automation` restrito a `main`; o workflow usa `client-id` e o App ID numerico e usado pelo bypass de criacao de tags.
+2. Adicionar `CODEOWNERS` como indicacao do mantenedor humano; atualizar `scripts/apply_repository_policy.sh` e aplicar um unico ruleset da `main` com checks obrigatorios, sem bypass, sem auto-merge e com aprovacao/code-owner/last-push/extra desabilitados pela decisao de mantenedor unico; remover o ruleset legado; aplicar ruleset de tags `v*`.
 3. Na branch `ci/adopt-release-please`, adicionar `release-please-config.json`, `.release-please-manifest.json`, `.github/workflows/release-please.yml` e `.github/workflows/release-build.yml`; remover `.github/workflows/release.yml`, `scripts/release_automation.py` e `tests/test_release_automation.py`.
 4. Atualizar `ci.yml` para pull requests em `main` com quality gate completo e checks leves em pushes de branches (exceto `main`, `release-please--branches--main`, tags e delecoes); ajustar `b3-selic-pre.spec` para importar `__version__`; adicionar anotacao `x-release-please-date` em `__init__.py` e `extra-files`; configurar `pull-request-footer`; atualizar `check_commit_message`/`conventional_commits`.
 5. Migrar `CHANGELOG.md`: preservar historico em `CHANGELOG-ARCHIVE.md` e deixar o `CHANGELOG.md` no formato do release-please. Atualizar `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `docs/adrs/ADR-003.md` (ou novo ADR substituindo-o), specs e skills que citam PAT/`chore/release`/`release/v*`.
-6. Integrar a PR de migracao por revisao humana. Observar o primeiro run do release-please em `main`; se nao houver commits liberaveis desde `1.4.0`, nenhuma PR e criada. Em seguida, um commit `feat`/`fix` deve gerar a PR de release; revisar, aprovar e mergear manualmente; confirmar tag `vX.Y.Z`, GitHub Release e assets anexados pelo `release-build.yml`.
-7. Validar seguranca: conferir que a PR de release nao pode ser mergeada sem code owner humano, que o bot nao tem bypass, que tags `v*` sao protegidas, que logs nao exibem tokens e que o workflow de release-please nao tem permissoes de escrita no `GITHUB_TOKEN`.
+6. Integrar a PR de migracao por merge manual do mantenedor. Observar o primeiro run do release-please em `main`; se nao houver commits liberaveis desde `1.4.0`, nenhuma PR e criada. Em seguida, um commit `feat`/`fix` deve gerar a PR de release; revisar e mergear manualmente; confirmar tag `vX.Y.Z`, GitHub Release e assets anexados pelo `release-build.yml`.
+7. Validar seguranca: conferir que o ruleset aplica a decisao de mantenedor unico (`required_approving_review_count: 0`, code-owner/last-push/extra desabilitados), que o bot nao tem bypass, que o auto-merge esta desabilitado, que tags `v*` sao protegidas, que logs nao exibem tokens e que o workflow de release-please nao tem permissoes de escrita no `GITHUB_TOKEN`.
 8. Depois da cutover, revogar a PAT antiga, remover o secret `RELEASE_TOKEN` e limpar branches/automacoes legadas (`chore/release`; branches `release/vX.Y.Z` antigas conforme decisao). Em caso de falha na migracao, manter as tags/releases ja criadas e reverter apenas os arquivos de workflow/configuracao para o commit anterior; nao reescrever tags existentes.

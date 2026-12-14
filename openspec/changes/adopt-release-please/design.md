@@ -110,7 +110,7 @@ Todas as actions serao fixadas por SHA. O `GITHUB_TOKEN` do job de upload e efem
 
 ### 7. CI em pull requests e checks leves em branches
 
-`ci.yml` mantem `pull_request` para `main` com `commit-lint` e `quality-gate` completo (3.12/3.13) e adiciona `push` para branches exceto `main`, `release-please--branches--main` e tags/delecoes. Nesses pushes, executa checks leves: `branch-lint` e `branch-complexity` em Python 3.12 e `branch-test` em matrix 3.12/3.13 (`make lint`, `make complexity`, `make test`). `commit-lint`, duplication, security, mutation-check e `quality-gate` continuam exclusivos de pull request; `workflow_call`, inputs e exclusoes antigas permanecem removidos.
+`ci.yml` mantem `pull_request` para `main` com `commit-lint` e `quality-gate` completo (3.12/3.13) e adiciona `push` para branches exceto `main`, `release-please--branches--main` e tags/delecoes. Nesses pushes, executa os checks leves em sequencia `branch-lint` → `branch-complexity` → `branch-test`: `make lint` e `make complexity` em Python 3.12, depois `make test` em matrix 3.12/3.13, com paralelismo apenas entre as versoes do matrix de teste. `commit-lint`, duplication, security, mutation-check e `quality-gate` continuam exclusivos de pull request; `workflow_call`, inputs e exclusoes antigas permanecem removidos.
 
 **Por que:** antecipa feedback de lint/complexity/testes a cada commit sem transformar todo push em gate completo; excluir a branch do release-please evita execucao redundante com o quality gate da PR de release.
 

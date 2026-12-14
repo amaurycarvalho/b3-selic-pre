@@ -80,18 +80,23 @@ O workflow `ci.yml` SHALL executar no evento `pull_request` para `main` os jobs 
 
 ### Requirement: Checks leves em pushes de branches
 
-Em pushes de branches elegíveis, o workflow `ci.yml` SHALL executar `branch-lint` e `branch-complexity` em Python 3.12 e `branch-test` em matrix Python 3.12 e 3.13, usando `make lint`, `make complexity` e `make test`. O workflow SHALL NOT executar `commit-lint`, `quality-gate`, duplication, security ou mutation-check em eventos de push.
+Em pushes de branches elegiveis, o workflow `ci.yml` SHALL executar `branch-lint` → `branch-complexity` → `branch-test`, usando `make lint`, `make complexity` e `make test`. `branch-lint` e `branch-complexity` SHALL rodar em Python 3.12; `branch-test` SHALL rodar em matrix Python 3.12 e 3.13, sendo os unicos jobs paralelos. O workflow SHALL NOT executar `commit-lint`, `quality-gate`, duplication, security ou mutation-check em eventos de push.
 
-#### Scenario: Lint e complexity no push
+#### Scenario: Lint e complexity em sequencia
 
 - **WHEN** um commit é enviado para uma branch elegível
 - **THEN** o job `branch-lint` executa `make lint` em Python 3.12
-- **THEN** o job `branch-complexity` executa `make complexity` em Python 3.12
+- **THEN** o job `branch-complexity` executa `make complexity` em Python 3.12 somente após `branch-lint` concluir com sucesso
 
-#### Scenario: Testes em 3.12 e 3.13
+#### Scenario: Testes em 3.12 e 3.13 após complexity
 
-- **WHEN** um commit é enviado para uma branch elegível
-- **THEN** o job `branch-test` executa `make test` em matrix Python 3.12 e 3.13
+- **WHEN** o job `branch-complexity` conclui com sucesso
+- **THEN** o job `branch-test` executa `make test` em matrix Python 3.12 e 3.13 em paralelo entre as versões
+
+#### Scenario: Falha no lint interrompe o fluxo
+
+- **WHEN** o job `branch-lint` falha
+- **THEN** `branch-complexity` e `branch-test` não são executados
 
 #### Scenario: Sem gate completo no push
 

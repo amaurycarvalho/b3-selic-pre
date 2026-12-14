@@ -81,7 +81,7 @@ Segredos e tokens gerados dinamicamente SHALL ser mascarados antes de qualquer u
 
 ### Requirement: Proteção da main com checks obrigatórios e sem bypass
 
-A branch `main` SHALL ter ruleset ativo exigindo pull request, checks obrigatorios `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`, resolucao de threads, historico linear e bloqueio de deletion/non-fast-forward, sem `bypass_actors` e com auto-merge desabilitado. Por ter um unico mantenedor humano, o ruleset SHALL usar `required_approving_review_count: 0` e desabilitar `require_code_owner_review`, `require_last_push_approval` e `require_extra_approval_for_unattributed_changes`.
+A branch `main` SHALL ter ruleset ativo exigindo pull request, checks obrigatorios `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`, resolucao de threads, historico linear e bloqueio de deletion/non-fast-forward, sem `bypass_actors` e com auto-merge desabilitado.
 
 #### Scenario: Decisão de mantenedor único aplicada
 

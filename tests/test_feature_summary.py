@@ -1,5 +1,6 @@
 """Paridade entre o resumo de funcionalidades do README e da aba Sobre."""
 
+import re
 from pathlib import Path
 
 from b3_selic_pre.application.about import (
@@ -19,13 +20,25 @@ def _normalize(text: str) -> str:
     return " ".join(text.split())
 
 
+def _features_heading(content: str) -> re.Match[str]:
+    pattern = re.compile(
+        rf"^##\s+.*{re.escape(FEATURES_TITLE)}\s*$", re.MULTILINE
+    )
+    match = pattern.search(content)
+    assert match is not None, "README must contain a Funcionalidades section"
+    return match
+
+
 def _readme_section() -> str:
     content = README.read_text(encoding="utf-8")
-    marker = f"## {FEATURES_TITLE}"
-    start = content.index(marker) + len(marker)
-    rest = content[start:]
+    match = _features_heading(content)
+    rest = content[match.end():]
     end = rest.find("\n## ")
-    return rest if end == -1 else rest[:end]
+    section = rest if end == -1 else rest[:end]
+    lines = section.splitlines()
+    while lines and lines[-1].strip() in {"", "---"}:
+        lines.pop()
+    return "\n".join(lines)
 
 
 def test_readme_features_section_matches_about_summary():
@@ -34,7 +47,7 @@ def test_readme_features_section_matches_about_summary():
 
 def test_readme_features_section_appears_before_install_and_use():
     content = README.read_text(encoding="utf-8")
-    section = content.index(f"## {FEATURES_TITLE}")
+    section = _features_heading(content).start()
 
     assert section < content.index("Como Instalar")
     assert section < content.index("Como Usar")

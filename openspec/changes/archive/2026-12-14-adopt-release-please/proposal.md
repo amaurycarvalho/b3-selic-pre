@@ -29,7 +29,7 @@ Adotar o release-please como padrão de mercado reduz código próprio de releas
 ### Modified Capabilities
 
 - `release-automation`: versionamento, changelog, PR de release, tag e GitHub Release passam a ser gerados pelo release-please; `__release_date__` é mantido via updater genérico de arquivo extra; build/upload de binários vira workflow separado com `gh release upload`; remove `release/vX.Y.Z` e a automação Python própria.
-- `ci-quality-gate`: CI mantém `commit-lint` e `quality-gate` completos em pull requests para `main` e adiciona checks leves em pushes de branches elegíveis (`lint` → `complexity` → `test` 3.12/3.13), sem `workflow_call`; mantém os checks de PR como obrigatórios na `main`.
+- `ci-quality-gate`: CI mantém `commit-lint` e `quality-gate` completos em pull requests para `main` (`make quality-gate` em 3.12 e `make test` em 3.13 para evitar duplicar checks estáticos entre versões) e adiciona checks leves em pushes de branches elegíveis (`lint` → `complexity` → `test` 3.12/3.13), sem `workflow_call`; mantém os checks de PR como obrigatórios na `main`.
 - `commit-conventions`: exceção de commit automático de release passa a reconhecer o título/commit do release-please e o rodapé `Assisted-by: release-please`; mantém validação de trailers.
 - `package-structure`: consumidores de pacote/build deixam de referenciar `scripts/release_automation.py` e `release.yml`; spec/bundle usa `__version__` e workflows refletem o novo fluxo.
 

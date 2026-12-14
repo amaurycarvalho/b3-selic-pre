@@ -50,16 +50,22 @@ The icon files SHALL be moved from `icons/` at the project root to `src/b3_selic
 
 ### Requirement: PyInstaller spec references new entry point
 
-The `b3-selic-pre.spec` file SHALL be updated so that `Analysis` points to `src/b3_selic_pre/__main__.py` and `datas` includes the icon from the new location.
+The `b3-selic-pre.spec` file SHALL be updated so that `Analysis` points to `src/b3_selic_pre/__main__.py`, `datas` includes the icon from the new location, and the macOS `BUNDLE` version fields (`CFBundleShortVersionString` and `CFBundleVersion`) are derived from `b3_selic_pre.__version__` instead of duplicated literal versions.
 
 #### Scenario: PyInstaller compiles the frozen binary
 
 - **WHEN** running `pyinstaller b3-selic-pre.spec`
 - **THEN** the resulting binary SHALL execute the same application with identical behavior to the pre-refactor build
 
+#### Scenario: Bundle version follows package version
+
+- **WHEN** `make build` gera o aplicativo macOS após uma atualização de `__version__` pelo release-please
+- **THEN** os campos de versão do `BUNDLE` no spec refletem o valor de `b3_selic_pre.__version__`
+- **THEN** não existe versão literal duplicada no `b3-selic-pre.spec`
+
 ### Requirement: All consumers are updated
 
-Makefile, GitHub Actions workflows (`ci.yml`, `release.yml`), README.md, `.gitignore`, and `scripts/release_automation.py` SHALL be updated to reflect the new package structure and build process. Manual release skills (`release-version`, `release-push`) SHALL NOT exist.
+Makefile, GitHub Actions workflows (`ci.yml`, `release-please.yml`, `release-build.yml`), README.md, `.gitignore`, `release-please-config.json`, `.release-please-manifest.json` and `scripts/check_commit_message.py` SHALL reflect the new package structure, release-please flow and build process. Manual release skills and `scripts/release_automation.py` SHALL NOT exist.
 
 #### Scenario: `make test` passes
 
@@ -73,13 +79,19 @@ Makefile, GitHub Actions workflows (`ci.yml`, `release.yml`), README.md, `.gitig
 
 #### Scenario: CI test workflow passes
 
-- **WHEN** pushing to any branch
-- **THEN** the CI workflow SHALL complete successfully
+- **WHEN** uma pull request é aberta ou atualizada contra `main`
+- **THEN** o workflow de CI executa `commit-lint` e `quality-gate` e conclui com sucesso
 
 #### Scenario: CI release workflow builds all platforms
 
-- **WHEN** the automated release PR is merged into `main`
-- **THEN** binaries for Linux, Windows, and macOS SHALL be produced and attached to the `vX.Y.Z` release
+- **WHEN** uma GitHub Release `vX.Y.Z` é publicada pelo release-please
+- **THEN** binários para Linux, Windows e macOS SHALL ser produzidos e anexados à release `vX.Y.Z` via `gh release upload`
+
+#### Scenario: Fluxo de release antigo ausente
+
+- **WHEN** o repositório é inspecionado após a migração
+- **THEN** `scripts/release_automation.py` e o workflow antigo `release.yml` não existem
+- **THEN** `release-please-config.json` e `.release-please-manifest.json` existem na raiz
 
 ### Requirement: Tests import from specific modules
 

@@ -59,15 +59,16 @@ Ferramentas e agentes de IA que auxiliaram o trabalho SHALL ser creditados com o
 
 ### Requirement: Exceção para commit automático de release
 
-O commit `chore(release): vX.Y.Z` gerado pelo Squash and Merge PODE conter o trailer automático do GitHub `Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>`.
+O commit squash e a PR de release gerados pelo release-please (título padrão, por exemplo `chore(main): release b3-selic-pre vX.Y.Z`) PODEM conter o `Co-authored-by` automático do `github-actions[bot]` e DEVEM ser creditados com `Assisted-by: release-please` no rodapé da PR. A validação SHALL reconhecer esse padrão como release e ignorar apenas esse bot em commits de release; outros bots em `Co-authored-by` continuam proibidos.
 
-- A validação SHALL ignorar esse trailer específico apenas em commits de release.
-- A automação SHALL continuar creditada com `Assisted-by:`.
-- Em qualquer outro commit, `Co-authored-by` de ferramentas ou bots SHALL continuar sendo rejeitado.
+#### Scenario: Release commit do release-please com crédito
+
+- **WHEN** a PR de release do release-please é integrada com título `chore(main): release b3-selic-pre v1.5.0` e corpo contendo `Assisted-by: release-please`
+- **THEN** a validação de título, corpo e trailers passa
 
 #### Scenario: Release commit com coautor automático
 
-- **WHEN** o commit é `chore(release): v1.3.0 (#3)` e contém o `Co-authored-by` do `github-actions[bot]` gerado pelo GitHub
+- **WHEN** o commit de release do release-please contém o `Co-authored-by` do `github-actions[bot]` gerado pelo GitHub
 - **THEN** a validação de trailers passa
 
 #### Scenario: Commit normal com bot continua rejeitado

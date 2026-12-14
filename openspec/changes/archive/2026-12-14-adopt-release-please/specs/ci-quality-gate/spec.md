@@ -53,7 +53,7 @@ O workflow `ci.yml` SHALL ser disparado em toda pull request aberta, reaberta, s
 
 ### Requirement: Jobs do CI em pull requests
 
-O workflow `ci.yml` SHALL executar no evento `pull_request` para `main` os jobs `commit-lint` → `quality-gate`; o job `quality-gate` SHALL depender de `commit-lint` e executar `make install-quality-tools` e `make quality-gate` em matrix Python 3.12 e 3.13, com cache de `.venv` e upload dos artefatos `coverage.xml` e `mutation_report.html`.
+O workflow `ci.yml` SHALL executar no evento `pull_request` para `main` os jobs `commit-lint` → `quality-gate`; o job `quality-gate` SHALL depender de `commit-lint`, usar matrix Python 3.12 e 3.13, cache de `.venv`, executar `make quality-gate` no 3.12 e apenas `make test` no 3.13, e enviar `coverage.xml` e `mutation_report.html`.
 
 #### Scenario: pull request
 
@@ -69,9 +69,15 @@ O workflow `ci.yml` SHALL executar no evento `pull_request` para `main` os jobs 
 #### Scenario: quality-gate no pull request
 
 - **WHEN** o job `commit-lint` conclui com sucesso em uma pull request
-- **THEN** o job `quality-gate` executa `make install-quality-tools` e `make quality-gate` em matrix Python 3.12 e 3.13
-- **THEN** o job faz cache de `.venv` com key composta por SO + versão Python + hash de `pyproject.toml`
+- **THEN** o job `quality-gate` instala as ferramentas de qualidade e faz cache de `.venv` com key composta por SO + versão Python + hash de `pyproject.toml`
+- **THEN** o job executa `make quality-gate` em Python 3.12 e `make test` em Python 3.13
 - **THEN** os artefatos `coverage.xml` e `mutation_report.html` são enviados como artifacts do workflow
+
+#### Scenario: Sem checks estáticos duplicados entre versões
+
+- **WHEN** os jobs da matrix Python 3.12 e 3.13 executam no pull request
+- **THEN** lint, complexity, duplication e security rodam apenas no job 3.12 via `make quality-gate`
+- **THEN** o job 3.13 executa apenas `make test`
 
 #### Scenario: sem workflow_call
 

@@ -110,7 +110,7 @@ Todas as actions serao fixadas por SHA. O `GITHUB_TOKEN` do job de upload e efem
 
 ### 7. CI em pull requests e checks leves em branches
 
-`ci.yml` mantem `pull_request` para `main` com `commit-lint` e `quality-gate` completo (3.12/3.13) e adiciona `push` para branches exceto `main`, `release-please--*` e tags/delecoes. Nesses pushes, executa os checks leves em sequencia `branch-lint` → `branch-complexity` → `branch-test`: `make lint` e `make complexity` em Python 3.12, depois `make test` em matrix 3.12/3.13, com paralelismo apenas entre as versoes do matrix de teste. `commit-lint`, duplication, security, mutation-check e `quality-gate` continuam exclusivos de pull request; `workflow_call`, inputs e exclusoes antigas permanecem removidos.
+`ci.yml` mantem `pull_request` para `main` com `commit-lint` e `quality-gate` (make quality-gate completo em 3.12 e make test em 3.13) e adiciona `push` para branches exceto `main`, `release-please--*` e tags/delecoes. Nesses pushes, executa os checks leves em sequencia `branch-lint` → `branch-complexity` → `branch-test`: `make lint` e `make complexity` em Python 3.12, depois `make test` em matrix 3.12/3.13, com paralelismo apenas entre as versoes do matrix de teste. `commit-lint`, duplication, security, mutation-check e `quality-gate` continuam exclusivos de pull request; `workflow_call`, inputs e exclusoes antigas permanecem removidos.
 
 **Por que:** antecipa feedback de lint/complexity/testes a cada commit sem transformar todo push em gate completo; excluir a branch do release-please evita execucao redundante com o quality gate da PR de release.
 
@@ -140,6 +140,14 @@ O spec importa `__version__` de `b3_selic_pre` e usa o valor em `CFBundleShortVe
 ### 11. Excecao de mantenedor unico na protecao da main
 
 **Decisao registrada em 2026-12-14:** o repositorio tem um unico mantenedor humano (`amaurycarvalho`); portanto o ruleset `main-protection` usa `required_approving_review_count: 0`, `require_code_owner_review: false`, `require_last_push_approval: false` e `require_extra_approval_for_unattributed_changes: false`. O `.github/CODEOWNERS` permanece como indicacao de responsabilidade, mas nao bloqueia merge. Continuam obrigatorios: PR, checks `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`, resolucao de threads, historico linear, bloqueio de deletion/non-fast-forward, Squash and Merge, ausencia de `bypass_actors` e auto-merge desabilitado. O merge da PR de release e manual pelo mantenedor. Revisar quando houver um segundo mantenedor com permissao de revisao.
+
+### 12. Gate de PR sem duplicacao de checks estaticos entre versoes Python
+
+O job `quality-gate` continua com matrix `3.12`/`3.13` e os mesmos nomes de checks obrigatorios, mas a execucao e dividida por responsabilidade: em `3.12` roda `make quality-gate` completo (lint, complexity, duplication, test e security); em `3.13` roda apenas `make test`. Cache de `.venv` e upload de `coverage.xml`/`mutation_report.html` permanecem por versao.
+
+**Por que:** lint, complexity, duplication e security nao dependem de forma relevante da versao Python; apenas a suite de testes precisa das duas versoes. A medida elimina um segundo `make quality-gate` completo por PR sem mudar os checks obrigatorios do ruleset.
+
+**Trade-off residual:** PRs de branches do proprio repositorio ainda executam os checks leves do evento `push` (`branch-lint`, `branch-complexity`, `branch-test`) alem do `quality-gate` do PR. Essa duplicacao e aceita deliberadamente para manter o feedback antecipado em todo commit de branch, conforme requisito; PRs de fork e a branch do release-please nao a possuem.
 
 ## Risks / Trade-offs
 

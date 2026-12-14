@@ -4,49 +4,15 @@ Definir o workflow de CI do projeto como um quality gate reutilizável, executad
 
 ## Requirements
 
-### Requirement: CI executa em pushes de branches de desenvolvimento
-
-O workflow `ci.yml` SHALL ser disparado em todo push de branch, exceto `chore/release` e `release/v*`, e em toda pull request direcionada a `main`.
-
-#### Scenario: Push em branch de desenvolvimento
-
-- **WHEN** um commit é enviado para uma branch que não seja `chore/release` ou `release/v*`
-- **THEN** o workflow de CI é iniciado
-
-#### Scenario: Push em branch de automação de release
-
-- **WHEN** um commit é enviado para `chore/release` ou `release/v*`
-- **THEN** o workflow de CI não é iniciado
-
-#### Scenario: Pull request para main
-
-- **WHEN** uma pull request é aberta ou atualizada contra `main`
-- **THEN** o workflow de CI é iniciado
-
-### Requirement: CI workflow reutilizável via workflow_call
-
-O workflow `ci.yml` SHALL expor o trigger `workflow_call` para ser invocado como gate de qualidade pelo workflow de release.
-
-- A entrada `ref` SHALL permitir validar um commit específico.
-- A entrada `run_quality_gate` SHALL selecionar o quality gate completo no lugar dos checks de push.
-
-#### Scenario: workflow_call exposto
-
-- **WHEN** outro workflow define um job que referencia `uses: ./.github/workflows/ci.yml` com `run_quality_gate: true`
-- **THEN** o `ci.yml` executa `commit-lint` e `quality-gate` no commit informado
-- **THEN** o resultado (sucesso ou falha) é propagado ao workflow chamador
-
 ### Requirement: Validação de Conventional Commits e trailers
 
-O workflow SHALL validar o título e o corpo da pull request, os commits da pull request e os commits enviados diretamente às branches.
+O workflow SHALL validar o título e o corpo da pull request e os commits que compõem a pull request contra `main`.
 
 - O título da PR e o assunto dos commits SHALL seguir Conventional Commits.
 - `Co-authored-by:` SHALL ser aceito somente para coautores humanos no formato `Nome <email>`.
 - Ferramentas e agentes de IA SHALL ser creditados com `Assisted-by:`, nunca com `Co-authored-by:`.
 - Commits de merge SHALL ser ignorados pela validação.
-- Quando o SHA anterior do push (`before`) não existe mais no repositório, como em force-push ou rebase, a validação SHALL recair sobre o commit de destino (`after`) em vez de falhar por faixa de revisão inválida.
-- Quando o SHA anterior é a referência nula (todos os zeros) em um push inicial de branch, a validação SHALL recair sobre o commit de destino (`after`).
-- O commit de destino (`after`) SHALL ser validado nesses casos, sem pular a validação da nova ponta.
+- O título e o corpo gerados pelo release-please SHALL ser aceitos, incluindo o rodapé `Assisted-by: release-please`.
 
 #### Scenario: Commit convencional aceito
 
@@ -65,62 +31,19 @@ O workflow SHALL validar o título e o corpo da pull request, os commits da pull
 
 #### Scenario: Force-push ou rebase
 
-- **WHEN** um push reescreve a história e o SHA anterior (`before`) não existe mais no repositório
-- **THEN** o workflow valida a mensagem do commit de destino (`after`)
+- **WHEN** uma branch de pull request é reescrita e a validação é executada na pull request
+- **THEN** o workflow valida a mensagem dos commits da pull request
 - **THEN** o commit-lint não falha por faixa de revisão inválida
 
 #### Scenario: Push inicial de branch
 
-- **WHEN** o SHA anterior é a referência nula (todos os zeros)
-- **THEN** o workflow valida a mensagem do commit de destino (`after`)
+- **WHEN** uma pull request é aberta a partir de uma branch nova sem ancestral comum anterior na base
+- **THEN** o workflow valida os commits da pull request contra `main`
 
-### Requirement: Jobs do CI por tipo de evento
+#### Scenario: PR de release do release-please aceita
 
-O workflow `ci.yml` SHALL executar conjuntos distintos de jobs conforme o evento:
-
-- Push em branch: `commit-lint` → `lint` → `test`.
-- Pull request para `main`: `commit-lint` → `quality-gate`.
-- `workflow_call` com `run_quality_gate: true`: `commit-lint` → `quality-gate`.
-- Push em `chore/release` ou `release/v*`: o workflow não é iniciado; a PR de `chore/release` é validada pelo evento de pull request, e `release/v*` é criada a partir de um commit já validado em `main`.
-
-O job `test` SHALL depender de `lint`, e `quality-gate` SHALL depender de `commit-lint`.
-
-#### Scenario: push em branch de desenvolvimento
-
-- **WHEN** um commit é enviado para uma branch de desenvolvimento
-- **THEN** executam apenas `commit-lint`, `lint` e `test`
-- **THEN** `quality-gate` não é executado
-
-#### Scenario: push nas branches de automação de release
-
-- **WHEN** a automação envia um commit para `chore/release` ou `release/v*`
-- **THEN** o workflow de CI não é iniciado
-- **THEN** a PR de `chore/release` é validada apenas pelo evento de pull request
-- **THEN** não há falha por checkout de uma branch já removida após o merge automático
-
-#### Scenario: pull request
-
-- **WHEN** uma pull request é aberta ou atualizada contra `main`
-- **THEN** executam apenas `commit-lint` e `quality-gate`
-- **THEN** `lint` e `test` não são executados como jobs separados, pois já fazem parte de `make quality-gate`
-
-#### Scenario: chamada pelo release
-
-- **WHEN** o workflow de release chama `ci.yml` com `run_quality_gate: true` e um `ref`
-- **THEN** executam apenas `commit-lint` e `quality-gate` no commit informado
-- **THEN** `lint` e `test` não são executados como jobs separados
-
-#### Scenario: falha no commit-lint
-
-- **WHEN** o job `commit-lint` falha
-- **THEN** `quality-gate` não é executado e a pull request não pode ser integrada
-
-#### Scenario: quality-gate no pull request
-
-- **WHEN** o job `commit-lint` conclui com sucesso em uma pull request
-- **THEN** o job `quality-gate` executa `make install-quality-tools` e `make quality-gate` em matrix Python 3.12 e 3.13
-- **THEN** o job faz cache de `.venv` com key composta por SO + versão Python + hash de `pyproject.toml`
-- **THEN** os artefatos `coverage.xml` e `mutation_report.html` são enviados como artifacts do workflow
+- **WHEN** a PR de release tem título no padrão do release-please e corpo com `Assisted-by: release-please`
+- **THEN** a validação de título, commits e trailers passa
 
 ### Requirement: Quality gate abrange todas as verificações
 
@@ -151,3 +74,97 @@ O job `quality-gate` SHALL executar apenas `make mutation-check` (que lê `mutan
 - **WHEN** um desenvolvedor deseja gerar stats de mutação
 - **THEN** ele executa `make mutation-run` localmente (nunca no CI)
 - **THEN** o resultado é commitado como `mutants/mutmut-cicd-stats.json`
+
+### Requirement: CI executa em pull requests para main e em pushes de branches
+
+O workflow `ci.yml` SHALL ser disparado em toda pull request aberta, reaberta, sincronizada ou atualizada contra `main` e em todo push para branches diferentes de `main` e `release-please--*`. O workflow SHALL ignorar tags, deleções de branch e pushes em `main` ou em branches `release-please--*`.
+
+#### Scenario: Pull request para main
+
+- **WHEN** uma pull request é aberta ou atualizada contra `main`
+- **THEN** o workflow de CI é iniciado
+- **THEN** `commit-lint` e `quality-gate` são executados
+
+#### Scenario: Push em branch de desenvolvimento
+
+- **WHEN** um commit é enviado para uma branch diferente de `main` e de `release-please--*`
+- **THEN** o workflow de CI é iniciado
+- **THEN** os checks leves de branch são executados
+
+#### Scenario: Push em main
+
+- **WHEN** um commit é enviado diretamente para `main`
+- **THEN** o workflow de CI não é iniciado
+
+#### Scenario: Push na branch do release-please
+
+- **WHEN** o release-please envia um commit para uma branch `release-please--*`
+- **THEN** o workflow de CI não é iniciado por evento de push
+
+#### Scenario: Tags e deleções ignoradas
+
+- **WHEN** uma tag é enviada ou uma branch é deletada
+- **THEN** o workflow de CI não é iniciado
+
+### Requirement: Jobs do CI em pull requests
+
+O workflow `ci.yml` SHALL executar no evento `pull_request` para `main` os jobs `commit-lint` → `quality-gate`; o job `quality-gate` SHALL depender de `commit-lint`, usar matrix Python 3.12 e 3.13, cache de `.venv`, executar `make quality-gate` no 3.12 e apenas `make test` no 3.13, e enviar `coverage.xml` e `mutation_report.html`.
+
+#### Scenario: pull request
+
+- **WHEN** uma pull request é aberta ou atualizada contra `main`
+- **THEN** executam apenas `commit-lint` e `quality-gate`
+- **THEN** `lint` e `test` não são executados como jobs separados, pois já fazem parte de `make quality-gate`
+
+#### Scenario: falha no commit-lint
+
+- **WHEN** o job `commit-lint` falha
+- **THEN** `quality-gate` não é executado e a pull request não pode ser integrada
+
+#### Scenario: quality-gate no pull request
+
+- **WHEN** o job `commit-lint` conclui com sucesso em uma pull request
+- **THEN** o job `quality-gate` instala as ferramentas de qualidade e faz cache de `.venv` com key composta por SO + versão Python + hash de `pyproject.toml`
+- **THEN** o job executa `make quality-gate` em Python 3.12 e `make test` em Python 3.13
+- **THEN** os artefatos `coverage.xml` e `mutation_report.html` são enviados como artifacts do workflow
+
+#### Scenario: Sem checks estáticos duplicados entre versões
+
+- **WHEN** os jobs da matrix Python 3.12 e 3.13 executam no pull request
+- **THEN** lint, complexity, duplication e security rodam apenas no job 3.12 via `make quality-gate`
+- **THEN** o job 3.13 executa apenas `make test`
+
+#### Scenario: sem workflow_call
+
+- **WHEN** o workflow `ci.yml` é inspecionado
+- **THEN** ele não expõe o trigger `workflow_call` nem exclusões de branches de automação de release
+
+### Requirement: Checks leves em pushes de branches
+
+Em pushes de branches elegiveis, o workflow `ci.yml` SHALL executar `branch-lint` → `branch-complexity` → `branch-test`, usando `make lint`, `make complexity` e `make test`. `branch-lint` e `branch-complexity` SHALL rodar em Python 3.12; `branch-test` SHALL rodar em matrix Python 3.12 e 3.13, sendo os unicos jobs paralelos. O workflow SHALL NOT executar `commit-lint`, `quality-gate`, duplication, security ou mutation-check em eventos de push.
+
+#### Scenario: Lint e complexity em sequencia
+
+- **WHEN** um commit é enviado para uma branch elegível
+- **THEN** o job `branch-lint` executa `make lint` em Python 3.12
+- **THEN** o job `branch-complexity` executa `make complexity` em Python 3.12 somente após `branch-lint` concluir com sucesso
+
+#### Scenario: Testes em 3.12 e 3.13 após complexity
+
+- **WHEN** o job `branch-complexity` conclui com sucesso
+- **THEN** o job `branch-test` executa `make test` em matrix Python 3.12 e 3.13 em paralelo entre as versões
+
+#### Scenario: Falha no lint interrompe o fluxo
+
+- **WHEN** o job `branch-lint` falha
+- **THEN** `branch-complexity` e `branch-test` não são executados
+
+#### Scenario: Sem gate completo no push
+
+- **WHEN** o workflow é iniciado por evento de push em branch elegível
+- **THEN** `commit-lint`, `quality-gate`, duplication, security e mutation-check não são executados
+
+#### Scenario: Eventos de pull request não executam checks de push
+
+- **WHEN** o workflow é iniciado por evento de pull request
+- **THEN** `branch-lint`, `branch-complexity` e `branch-test` não são executados

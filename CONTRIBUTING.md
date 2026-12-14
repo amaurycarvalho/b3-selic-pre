@@ -161,9 +161,7 @@ versão, atualiza o changelog e abre ou atualiza a PR de release
 `chore(main): release b3-selic-pre vX.Y.Z`, com rodapé
 `Assisted-by: release-please`. A PR é integrada por Squash and Merge manual
 pelo mantenedor; auto-merge é desabilitado e não existem branches
-`chore/release` ou `release/vX.Y.Z`. Como o repositório tem um único mantenedor
-humano, o ruleset da `main` não exige aprovação humana nem code owner review
-(decisão registrada no [ADR-003](docs/adrs/ADR-003.md)).
+`chore/release` ou `release/vX.Y.Z`.
 
 ### Commit trailers
 

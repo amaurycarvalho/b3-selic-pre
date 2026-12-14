@@ -10,7 +10,7 @@ Restricoes relevantes:
 - o projeto e Python com `src/` layout e versao em `pyproject.toml` e `src/b3_selic_pre/__init__.py`;
 - `__release_date__` e exibido no dialogo About e deve continuar atualizando;
 - a politica de trailers exige `Assisted-by:` para automacao/agentes;
-- a `main` deve continuar protegida por checks obrigatorios, merge manual e sem bypass; como o repositorio tem um unico mantenedor humano, nao havera aprovacao humana/code owner obrigatoria no ruleset (decisao registrada);
+- a `main` deve continuar protegida por checks obrigatorios, merge manual e sem bypass;
 - as actions devem ser fixadas por SHA e o fluxo nao pode mais depender de PAT.
 
 ## Goals / Non-Goals
@@ -139,7 +139,7 @@ O spec importa `__version__` de `b3_selic_pre` e usa o valor em `CFBundleShortVe
 
 ### 11. Excecao de mantenedor unico na protecao da main
 
-**Decisao registrada em 2026-12-14:** o repositorio tem um unico mantenedor humano (`amaurycarvalho`); portanto o ruleset `main-protection` usa `required_approving_review_count: 0`, `require_code_owner_review: false`, `require_last_push_approval: false` e `require_extra_approval_for_unattributed_changes: false`. O `.github/CODEOWNERS` permanece como indicacao de responsabilidade, mas nao bloqueia merge. Continuam obrigatorios: PR, checks `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`, resolucao de threads, historico linear, bloqueio de deletion/non-fast-forward, Squash and Merge, ausencia de `bypass_actors` e auto-merge desabilitado. O merge da PR de release e manual pelo mantenedor. Revisar quando houver um segundo mantenedor com permissao de revisao.
+Continuam obrigatorios: PR, checks `commit-lint`/`quality-gate (3.12)`/`quality-gate (3.13)`, resolucao de threads, historico linear, bloqueio de deletion/non-fast-forward, Squash and Merge, ausencia de `bypass_actors` e auto-merge desabilitado. O merge da PR de release e manual pelo mantenedor. Revisar quando houver um segundo mantenedor com permissao de revisao.
 
 ### 12. Gate de PR sem duplicacao de checks estaticos entre versoes Python
 

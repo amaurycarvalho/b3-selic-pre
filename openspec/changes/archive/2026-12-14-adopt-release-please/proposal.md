@@ -10,7 +10,7 @@ Adotar o release-please como padrão de mercado reduz código próprio de releas
 - Adotar o versionamento e o changelog padrão do release-please: apenas commits convencionais relevantes geram release; `docs`, `chore`, `ci`, `test`, `refactor`, `build` deixam de gerar patch release; o `CHANGELOG.md` passa ao formato padrão do release-please.
 - Manter `__release_date__` por meio de updater de arquivo extra configurado no release-please (`extra-files` com updater genérico e anotação `x-release-please-date`), sem criar plugin externo.
 - Configurar `pull-request-footer` para creditar a automação com `Assisted-by: release-please` e manter a validação de trailers.
-- Remover o auto-merge do fluxo de release e exigir merge manual na `main`, sem bypass para bot/role; como há um único mantenedor humano, não exigir aprovação humana/code owner no ruleset (decisão registrada em ADR-003/design/specs).
+- Remover o auto-merge do fluxo de release e exigir merge manual na `main`, sem bypass para bot/role.
 - **BREAKING**: substituir o PAT `RELEASE_TOKEN` por GitHub App instalado apenas neste repositório, com token de curta duração gerado por `actions/create-github-app-token`; revogar e remover a PAT existente.
 - Fixar todas as actions por SHA completo e adotar permissões mínimas por workflow/job (`contents: read` por padrão; `contents: write` somente no job de upload).
 - Simplificar `ci.yml` para pull requests em `main` com `commit-lint` e `quality-gate` completos, removendo `workflow_call`, e adicionar checks leves em pushes de branches elegíveis (exceto `main` e `release-please--*`): `lint` e `complexity` em Python 3.12 e testes em 3.12/3.13.

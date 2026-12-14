@@ -22,7 +22,7 @@
 
 ### Requirement: CI executa em pull requests para main e em pushes de branches
 
-O workflow `ci.yml` SHALL ser disparado em toda pull request aberta, reaberta, sincronizada ou atualizada contra `main` e em todo push para branches diferentes de `main` e `release-please--branches--main`. O workflow SHALL ignorar tags, deleções de branch e pushes em `main` ou na branch `release-please--branches--main`.
+O workflow `ci.yml` SHALL ser disparado em toda pull request aberta, reaberta, sincronizada ou atualizada contra `main` e em todo push para branches diferentes de `main` e `release-please--*`. O workflow SHALL ignorar tags, deleções de branch e pushes em `main` ou em branches `release-please--*`.
 
 #### Scenario: Pull request para main
 
@@ -32,7 +32,7 @@ O workflow `ci.yml` SHALL ser disparado em toda pull request aberta, reaberta, s
 
 #### Scenario: Push em branch de desenvolvimento
 
-- **WHEN** um commit é enviado para uma branch diferente de `main` e de `release-please--branches--main`
+- **WHEN** um commit é enviado para uma branch diferente de `main` e de `release-please--*`
 - **THEN** o workflow de CI é iniciado
 - **THEN** os checks leves de branch são executados
 
@@ -43,7 +43,7 @@ O workflow `ci.yml` SHALL ser disparado em toda pull request aberta, reaberta, s
 
 #### Scenario: Push na branch do release-please
 
-- **WHEN** o release-please envia um commit para `release-please--branches--main`
+- **WHEN** o release-please envia um commit para uma branch `release-please--*`
 - **THEN** o workflow de CI não é iniciado por evento de push
 
 #### Scenario: Tags e deleções ignoradas

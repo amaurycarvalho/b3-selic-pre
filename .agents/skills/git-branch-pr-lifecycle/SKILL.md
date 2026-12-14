@@ -134,17 +134,22 @@ state; do not synchronize specifications from this Skill.
 
 ## Automated release pull requests
 
-Versioning and release are automated. Do not bump versions, edit `CHANGELOG.md`,
-create tags, or create `release/vX.Y.Z` branches by hand.
+Versioning and release are automated by release-please. Do not bump versions,
+edit `CHANGELOG.md`, create tags, or create `release/vX.Y.Z` branches by hand.
 
-- After a merge to `main`, the release workflow opens or updates the
-  `chore/release` pull request.
-- The release pull request title is `chore(release): vX.Y.Z`; it is integrated
-  with Squash and Merge like any other pull request.
-- Once the release commit is on `main`, the workflow creates `vX.Y.Z`,
-  `release/vX.Y.Z`, and the GitHub Release.
-- Treat `chore/release` as automation-owned. Do not force-push or edit it
-  manually while the workflow is running.
+- After a merge to `main`, `.github/workflows/release-please.yml` opens or
+  updates the release pull request using the `b3-selic-pre-release` GitHub App.
+  Do not use a PAT.
+- The release pull request title is `chore(main): release b3-selic-pre vX.Y.Z`,
+  with `Assisted-by: release-please` in the footer.
+- The release pull request requires review and approval from a human code owner
+  and is integrated with Squash and Merge; auto-merge is disabled.
+- No `chore/release` or `release/vX.Y.Z` branch is created; release-please owns
+  the tag `vX.Y.Z` and the GitHub Release. Treat the release-please branch as
+  automation-owned and do not force-push or edit it manually.
+- When the GitHub Release is published,
+  `.github/workflows/release-build.yml` builds Linux, Windows, and macOS
+  binaries and attaches them with `gh release upload`.
 - Commit subjects and pull-request titles must follow Conventional Commits.
 - Credit humans with `Co-authored-by:` and tools/agents with `Assisted-by:`.
 

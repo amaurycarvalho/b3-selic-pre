@@ -1,5 +1,11 @@
 # RFC-002: Quality Gate Implementation for AI-Generated Code
 
+> Nota histórica: as referências a `.github/workflows/release.yml`,
+> `workflow_call` e `softprops/action-gh-release` descrevem o pipeline da época
+> desta RFC. O fluxo vigente está no [ADR-003](../adrs/ADR-003.md): release-please
+> gera PR/tag/GitHub Release e `.github/workflows/release-build.yml` usa
+> `gh release upload`.
+
 ## 1. Executive Summary
 
 This RFC proposes the implementation of a comprehensive quality gate system for AI-generated code in our CI pipeline. The quality gate will enforce code quality, security, and maintainability standards through automated checks, ensuring that all AI-generated code meets our quality thresholds before being merged.

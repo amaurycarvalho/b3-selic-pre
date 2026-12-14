@@ -2,6 +2,9 @@
 import sys
 import os
 
+sys.path.insert(0, os.path.join(SPECPATH, 'src'))
+from b3_selic_pre import __version__
+
 if sys.platform == 'win32':
     icon_file = 'src/b3_selic_pre/icons/b3_selic_pre.ico'
 elif sys.platform == 'darwin':
@@ -81,8 +84,8 @@ if sys.platform == 'darwin':
         icon=icon_file,
         bundle_identifier='com.github.amaurycarvalho.b3-selic-pre',
         info_plist={
-            'CFBundleShortVersionString': '1.4.0',
-            'CFBundleVersion': '1.4.0',
+            'CFBundleShortVersionString': __version__,
+            'CFBundleVersion': __version__,
             'NSHighResolutionCapable': True,
         },
     )

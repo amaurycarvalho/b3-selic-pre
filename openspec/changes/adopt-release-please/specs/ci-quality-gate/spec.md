@@ -2,9 +2,9 @@
 
 ### Requirement: CI executa em pushes de branches de desenvolvimento
 
-**Reason**: O fluxo de release-please substitui a automação antiga e o CI deixa de precisar rodar em todo push, eliminando execuções duplicadas em `main` e branches de automação.
+**Reason**: O CI deixa de executar o conjunto antigo de push em todas as branches; o fluxo é substituído por checks leves em branches elegíveis e quality gate completo em pull request.
 
-**Migration**: O feedback de qualidade passa a ser executado na pull request contra `main` pelo novo requisito de CI em pull requests.
+**Migration**: O novo requisito `CI executa em pull requests para main e em pushes de branches` define o escopo de disparo e o requisito `Checks leves em pushes de branches` define os jobs executados.
 
 ### Requirement: CI workflow reutilizável via workflow_call
 
@@ -14,15 +14,15 @@
 
 ### Requirement: Jobs do CI por tipo de evento
 
-**Reason**: O CI deixa de ter eventos de push e `workflow_call`; os jobs passam a existir apenas no evento de pull request.
+**Reason**: A matriz de jobs antiga (`commit-lint`/`lint`/`test` no push e `workflow_call` no release) é substituída por checks leves em pushes elegíveis e quality gate completo em pull requests.
 
-**Migration**: O novo requisito `Jobs do CI em pull requests` define os jobs `commit-lint` e `quality-gate` executados exclusivamente no evento `pull_request`.
+**Migration**: Os novos requisitos `Jobs do CI em pull requests` e `Checks leves em pushes de branches` definem os jobs por evento.
 
 ## ADDED Requirements
 
-### Requirement: CI executa em pull requests para main
+### Requirement: CI executa em pull requests para main e em pushes de branches
 
-O workflow `ci.yml` SHALL ser disparado em toda pull request aberta, reaberta, sincronizada ou atualizada contra `main`. O workflow SHALL NOT ser disparado por eventos `push`.
+O workflow `ci.yml` SHALL ser disparado em toda pull request aberta, reaberta, sincronizada ou atualizada contra `main` e em todo push para branches diferentes de `main` e `release-please--branches--main`. O workflow SHALL ignorar tags, deleções de branch e pushes em `main` ou na branch `release-please--branches--main`.
 
 #### Scenario: Pull request para main
 
@@ -30,14 +30,30 @@ O workflow `ci.yml` SHALL ser disparado em toda pull request aberta, reaberta, s
 - **THEN** o workflow de CI é iniciado
 - **THEN** `commit-lint` e `quality-gate` são executados
 
-#### Scenario: Push em branch
+#### Scenario: Push em branch de desenvolvimento
 
-- **WHEN** um commit é enviado para uma branch de desenvolvimento ou para `main`
+- **WHEN** um commit é enviado para uma branch diferente de `main` e de `release-please--branches--main`
+- **THEN** o workflow de CI é iniciado
+- **THEN** os checks leves de branch são executados
+
+#### Scenario: Push em main
+
+- **WHEN** um commit é enviado diretamente para `main`
+- **THEN** o workflow de CI não é iniciado
+
+#### Scenario: Push na branch do release-please
+
+- **WHEN** o release-please envia um commit para `release-please--branches--main`
 - **THEN** o workflow de CI não é iniciado por evento de push
+
+#### Scenario: Tags e deleções ignoradas
+
+- **WHEN** uma tag é enviada ou uma branch é deletada
+- **THEN** o workflow de CI não é iniciado
 
 ### Requirement: Jobs do CI em pull requests
 
-O workflow `ci.yml` SHALL executar somente no evento `pull_request` para `main`, com os jobs `commit-lint` → `quality-gate`; o job `quality-gate` SHALL depender de `commit-lint` e executar `make install-quality-tools` e `make quality-gate` em matrix Python 3.12 e 3.13, com cache de `.venv` e upload dos artefatos `coverage.xml` e `mutation_report.html`.
+O workflow `ci.yml` SHALL executar no evento `pull_request` para `main` os jobs `commit-lint` → `quality-gate`; o job `quality-gate` SHALL depender de `commit-lint` e executar `make install-quality-tools` e `make quality-gate` em matrix Python 3.12 e 3.13, com cache de `.venv` e upload dos artefatos `coverage.xml` e `mutation_report.html`.
 
 #### Scenario: pull request
 
@@ -57,15 +73,35 @@ O workflow `ci.yml` SHALL executar somente no evento `pull_request` para `main`,
 - **THEN** o job faz cache de `.venv` com key composta por SO + versão Python + hash de `pyproject.toml`
 - **THEN** os artefatos `coverage.xml` e `mutation_report.html` são enviados como artifacts do workflow
 
-#### Scenario: evento de push não dispara CI
-
-- **WHEN** um push ocorre em uma branch de desenvolvimento ou em `main`
-- **THEN** o workflow `ci.yml` não é iniciado
-
 #### Scenario: sem workflow_call
 
 - **WHEN** o workflow `ci.yml` é inspecionado
-- **THEN** ele não expõe o trigger `workflow_call`, jobs de push ou exclusões para branches de automação de release
+- **THEN** ele não expõe o trigger `workflow_call` nem exclusões de branches de automação de release
+
+### Requirement: Checks leves em pushes de branches
+
+Em pushes de branches elegíveis, o workflow `ci.yml` SHALL executar `branch-lint` e `branch-complexity` em Python 3.12 e `branch-test` em matrix Python 3.12 e 3.13, usando `make lint`, `make complexity` e `make test`. O workflow SHALL NOT executar `commit-lint`, `quality-gate`, duplication, security ou mutation-check em eventos de push.
+
+#### Scenario: Lint e complexity no push
+
+- **WHEN** um commit é enviado para uma branch elegível
+- **THEN** o job `branch-lint` executa `make lint` em Python 3.12
+- **THEN** o job `branch-complexity` executa `make complexity` em Python 3.12
+
+#### Scenario: Testes em 3.12 e 3.13
+
+- **WHEN** um commit é enviado para uma branch elegível
+- **THEN** o job `branch-test` executa `make test` em matrix Python 3.12 e 3.13
+
+#### Scenario: Sem gate completo no push
+
+- **WHEN** o workflow é iniciado por evento de push em branch elegível
+- **THEN** `commit-lint`, `quality-gate`, duplication, security e mutation-check não são executados
+
+#### Scenario: Eventos de pull request não executam checks de push
+
+- **WHEN** o workflow é iniciado por evento de pull request
+- **THEN** `branch-lint`, `branch-complexity` e `branch-test` não são executados
 
 ## MODIFIED Requirements
 

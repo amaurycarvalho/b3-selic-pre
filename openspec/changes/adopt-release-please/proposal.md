@@ -13,7 +13,7 @@ Adotar o release-please como padrão de mercado reduz código próprio de releas
 - Remover o auto-merge do fluxo de release e exigir aprovação humana na `main`, com revisão de code owner humano, sem bypass para bot/role.
 - **BREAKING**: substituir o PAT `RELEASE_TOKEN` por GitHub App instalado apenas neste repositório, com token de curta duração gerado por `actions/create-github-app-token`; revogar e remover a PAT existente.
 - Fixar todas as actions por SHA completo e adotar permissões mínimas por workflow/job (`contents: read` por padrão; `contents: write` somente no job de upload).
-- Simplificar `ci.yml` para pull requests em `main`, removendo `workflow_call`, triggers de push e exclusões específicas de branches de automação de release.
+- Simplificar `ci.yml` para pull requests em `main` com `commit-lint` e `quality-gate` completos, removendo `workflow_call`, e adicionar checks leves em pushes de branches elegíveis (exceto `main` e `release-please--branches--main`): `lint` e `complexity` em Python 3.12 e testes em 3.12/3.13.
 - Adicionar workflow separado de build/upload disparado por `release: published`, usando `gh release upload` com o `GITHUB_TOKEN` efêmero do job de upload.
 - **BREAKING**: deixar de criar/atualizar a branch histórica `release/vX.Y.Z`; o histórico de release passa a ser o conjunto tag `vX.Y.Z` + GitHub Release mantido pelo release-please.
 - Remover `scripts/release_automation.py`, `tests/test_release_automation.py`, o workflow antigo `release.yml`, o secret `RELEASE_TOKEN`, branches/automações legadas e referências documentais ao fluxo anterior.

@@ -108,11 +108,13 @@ Todas as actions serao fixadas por SHA. O `GITHUB_TOKEN` do job de upload e efem
 
 **Trade-off:** a GitHub Release fica visivel antes dos assets serem anexados. Se isso for inaceitavel, configurar `draft: true` + `force-tag-creation: true` e publicar o draft depois do upload; isso adiciona um passo e nao e o padrao inicial.
 
-### 7. CI simplificado
+### 7. CI em pull requests e checks leves em branches
 
-`ci.yml` passa a ter gatilho apenas `pull_request` para `main`, mantendo `commit-lint` e `quality-gate` (3.12/3.13). Remover `workflow_call`, inputs, jobs de push e exclusoes para `chore/release`/`release/v*`.
+`ci.yml` mantem `pull_request` para `main` com `commit-lint` e `quality-gate` completo (3.12/3.13) e adiciona `push` para branches exceto `main`, `release-please--branches--main` e tags/delecoes. Nesses pushes, executa checks leves: `branch-lint` e `branch-complexity` em Python 3.12 e `branch-test` em matrix 3.12/3.13 (`make lint`, `make complexity`, `make test`). `commit-lint`, duplication, security, mutation-check e `quality-gate` continuam exclusivos de pull request; `workflow_call`, inputs e exclusoes antigas permanecem removidos.
 
-**Por que:** elimina execucoes duplicadas em `main`/branches de release e remove acoplamento com o workflow antigo.
+**Por que:** antecipa feedback de lint/complexity/testes a cada commit sem transformar todo push em gate completo; excluir a branch do release-please evita execucao redundante com o quality gate da PR de release.
+
+**Trade-off:** PRs do mesmo repositorio podem executar os checks leves no push e o quality gate no evento de pull request; os checks leves sao baratos e o gate de merge continua no PR.
 
 ### 8. Seguranca de tokens, logs e protecao de branch/tag
 
@@ -146,13 +148,15 @@ O spec importa `__version__` de `b3_selic_pre` e usa o valor em `CFBundleShortVe
 - [GitHub App pode precisar de `Issues: RW` para labels] → validar em teste; conceder apenas se necessario e restringir instalacao ao repositorio.
 - [Remocao de `regex de release` antiga pode quebrar validacao de commits antigos] → testes unitarios atualizados para titulos antigos e do release-please.
 - [Workflow de build disparado por release fora do padrao] → validacao de regex e ancestralidade em `main` antes do build/upload.
+- [Checks leves e quality gate rodarem duas vezes em PRs do mesmo repositorio] → aceitar o feedback antecipado; a branch do release-please e excluida do push para evitar duplicacao no fluxo automatico.
+- [Novo formato stateless de installation token do GitHub App (`ghs_`, JWT de ~520 caracteres)] → nao ha suposicoes de tamanho/regex nem armazenamento; validar o uso opaco e o mascaramento nos logs da primeira execucao real, sem fixar o header temporario de override nos workflows.
 
 ## Migration Plan
 
 1. Criar o GitHub App `b3-selic-pre-release`, instalar apenas neste repositorio, conceder permissoes minimas e gerar private key. Armazenar `RELEASE_APP_ID` em variable e `RELEASE_APP_PRIVATE_KEY` em secret do environment `release-automation` restrito a `main`.
 2. Adicionar `CODEOWNERS` com revisor humano; atualizar `scripts/apply_repository_policy.sh` e aplicar um unico ruleset da `main` com aprovacao humana, sem bypass, sem auto-merge e com checks obrigatorios; remover o ruleset legado; aplicar ruleset de tags `v*`.
 3. Na branch `ci/adopt-release-please`, adicionar `release-please-config.json`, `.release-please-manifest.json`, `.github/workflows/release-please.yml` e `.github/workflows/release-build.yml`; remover `.github/workflows/release.yml`, `scripts/release_automation.py` e `tests/test_release_automation.py`.
-4. Atualizar `ci.yml` para pull requests apenas; ajustar `b3-selic-pre.spec` para importar `__version__`; adicionar anotacao `x-release-please-date` em `__init__.py` e `extra-files`; configurar `pull-request-footer`; atualizar `check_commit_message`/`conventional_commits`.
+4. Atualizar `ci.yml` para pull requests em `main` com quality gate completo e checks leves em pushes de branches (exceto `main`, `release-please--branches--main`, tags e delecoes); ajustar `b3-selic-pre.spec` para importar `__version__`; adicionar anotacao `x-release-please-date` em `__init__.py` e `extra-files`; configurar `pull-request-footer`; atualizar `check_commit_message`/`conventional_commits`.
 5. Migrar `CHANGELOG.md`: preservar historico em `CHANGELOG-ARCHIVE.md` e deixar o `CHANGELOG.md` no formato do release-please. Atualizar `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `docs/adrs/ADR-003.md` (ou novo ADR substituindo-o), specs e skills que citam PAT/`chore/release`/`release/v*`.
 6. Integrar a PR de migracao por revisao humana. Observar o primeiro run do release-please em `main`; se nao houver commits liberaveis desde `1.4.0`, nenhuma PR e criada. Em seguida, um commit `feat`/`fix` deve gerar a PR de release; revisar, aprovar e mergear manualmente; confirmar tag `vX.Y.Z`, GitHub Release e assets anexados pelo `release-build.yml`.
 7. Validar seguranca: conferir que a PR de release nao pode ser mergeada sem code owner humano, que o bot nao tem bypass, que tags `v*` sao protegidas, que logs nao exibem tokens e que o workflow de release-please nao tem permissoes de escrita no `GITHUB_TOKEN`.

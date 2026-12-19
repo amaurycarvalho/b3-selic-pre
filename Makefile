@@ -1,4 +1,4 @@
-.PHONY: venv install build test lint clean install-quality-tools update quality-gate complexity duplication mutation-run mutation-check mutation-results mutation-stats security security-all security-changed
+.PHONY: venv install build test test-ci lint clean install-quality-tools update quality-gate complexity duplication mutation-run mutation-check mutation-results mutation-stats security security-all security-changed
 
 VENV = .venv
 
@@ -56,6 +56,10 @@ build: $(ACTIVATE)
 test: $(ACTIVATE)
 	@echo "Testing and code coverage..."
 	@$(PYTHON) -m pytest --tb=short --cov --cov-report=xml:coverage.xml --cov-report=term-missing --cov-fail-under=85
+
+test-ci: $(ACTIVATE)
+	@echo "Testing changed files (CI selection)..."
+	@$(PYTHON) scripts/select_branch_tests.py
 
 test-slow: $(ACTIVATE)
 	@echo "Testing (slow scenarios)..."

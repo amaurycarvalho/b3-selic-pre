@@ -54,25 +54,32 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Skip quality gate for release-please pull request
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'b3-selic-pre-release[bot]' && github.event.pull_request.user.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--') }}
+        run: echo "Release-please pull request - quality gate steps skipped; commit-lint remains required."
       - name: Cache virtual environment
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'b3-selic-pre-release[bot]' && github.event.pull_request.user.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--')) }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .venv
           key: venv-${{ runner.os }}-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
       - name: Install quality tools
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'b3-selic-pre-release[bot]' && github.event.pull_request.user.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--')) }}
         run: make install-quality-tools
       - name: Run full quality gate
-        if: matrix.python-version == '3.12'
+        if: ${{ matrix.python-version == '3.12' && !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'b3-selic-pre-release[bot]' && github.event.pull_request.user.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--')) }}
         run: make quality-gate
       - name: Run tests
-        if: matrix.python-version == '3.13'
+        if: ${{ matrix.python-version == '3.13' && !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'b3-selic-pre-release[bot]' && github.event.pull_request.user.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--')) }}
         run: make test
       - name: Upload coverage report
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'b3-selic-pre-release[bot]' && github.event.pull_request.user.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--')) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-${{ matrix.python-version }}
           path: coverage.xml
       - name: Upload mutation report
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.user.login == 'b3-selic-pre-release[bot]' && github.event.pull_request.user.type == 'Bot' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--')) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mutation-report-${{ matrix.python-version }}
@@ -121,6 +128,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -128,4 +136,4 @@ jobs:
       - name: Install dependencies
         run: make install
       - name: Test
-        run: make test
+        run: make test-ci

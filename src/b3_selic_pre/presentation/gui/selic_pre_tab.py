@@ -7,6 +7,12 @@ from typing import Any
 
 from tkcalendar import DateEntry
 
+from b3_selic_pre.application.evolution_sampling import (
+    DEFAULT_SAMPLING,
+    DEFAULT_WINDOW,
+    SAMPLING_OPTIONS,
+    WINDOW_OPTIONS,
+)
 from b3_selic_pre.presentation.charts import render_chart
 from b3_selic_pre.presentation.gui.about import AboutMixin
 from b3_selic_pre.presentation.gui.actions import ActionsMixin
@@ -113,6 +119,8 @@ class SelicPreTab(
         self.status_var = tk.StringVar(value="Informe uma data e clique em Buscar.")
         self.view_var = tk.StringVar(value="raw")
         self.evolution_var = tk.BooleanVar(value=False)
+        self.window_var = tk.StringVar(value=DEFAULT_WINDOW)
+        self.sampling_var = tk.StringVar(value=DEFAULT_SAMPLING)
         self.var_3d = tk.BooleanVar(value=False)
         self.historical_data = None
         self._data_source = ""
@@ -127,6 +135,8 @@ class SelicPreTab(
             self.date_var.set(saved_date)
         self.view_var.set(self.settings.get("view_mode", "raw"))
         self.evolution_var.set(self.settings.get("evolution", False))
+        self.window_var.set(self.settings.evolution_window())
+        self.sampling_var.set(self.settings.evolution_sampling())
         self.var_3d.set(self.settings.get("show_3d", False))
         self.sidebar_var.set(self.settings.get("sidebar", False))
         self.var_3d.trace_add(
@@ -213,6 +223,26 @@ class SelicPreTab(
         )
         self.cb_3d.pack(side=tk.LEFT, padx=(4, 0))
         self.cb_3d.configure(state=tk.DISABLED)
+        ttk.Label(left_group, text="Janela:").pack(side=tk.LEFT, padx=(8, 2))
+        self.window_combo = ttk.Combobox(
+            left_group, textvariable=self.window_var,
+            values=WINDOW_OPTIONS, state="disabled", width=9,
+        )
+        self.window_combo.pack(side=tk.LEFT)
+        self.window_combo.bind(
+            "<<ComboboxSelected>>", self._on_evolution_option_change
+        )
+        ttk.Label(left_group, text="Amostragem:").pack(
+            side=tk.LEFT, padx=(8, 2)
+        )
+        self.sampling_combo = ttk.Combobox(
+            left_group, textvariable=self.sampling_var,
+            values=SAMPLING_OPTIONS, state="disabled", width=11,
+        )
+        self.sampling_combo.pack(side=tk.LEFT)
+        self.sampling_combo.bind(
+            "<<ComboboxSelected>>", self._on_evolution_option_change
+        )
         self.sidebar_cb = ttk.Checkbutton(
             left_group, text="Análise",
             variable=self.sidebar_var, command=self._toggle_sidebar,

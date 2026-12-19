@@ -5,12 +5,19 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from b3_selic_pre.application.evolution_sampling import (
+    normalize_sampling,
+    normalize_window,
+)
 from b3_selic_pre.application.use_cases import nearest_business_day
 from b3_selic_pre.presentation.charts import (
     render_3d_evolution,
     render_chart,
     render_curve_evolution,
     render_detailed_evolution,
+)
+from b3_selic_pre.presentation.evolution_display import (
+    build_evolution_display_data,
 )
 from b3_selic_pre.presentation.view_model import ChartMode, GuiViewModel
 
@@ -51,26 +58,101 @@ class ChartMixin:
         self.cb_3d.configure(state=three_d_state)
         analysis_state = self.tk.NORMAL if controls.analysis_enabled else self.tk.DISABLED
         self.sidebar_cb.configure(state=analysis_state)
+        evolution_state = (
+            "readonly"
+            if controls.evolution_enabled and self.evolution_var.get()
+            else "disabled"
+        )
+        self.window_combo.configure(state=evolution_state)
+        self.sampling_combo.configure(state=evolution_state)
+
+    def _resolve_sampling_date(self: App, value: str) -> str:
+        """Resolve uma data de alvo da amostragem com o calendário vigente."""
+        resolution = self._calendar_resolution(value)
+        if resolution is not None:
+            return resolution.data_resolvida
+        return nearest_business_day(value)
+
+    def _evolution_display_data(self: App) -> dict[str, list]:
+        """Monta o subconjunto de curvas exibido pela seleção de cache."""
+        historical = self.historical_data
+        if not historical:
+            return {}
+        base_date = (
+            getattr(self, "_last_reference_date", "")
+            or self.date_var.get().strip()
+            or max(historical)
+        )
+        cached_dates: list[str] = []
+        read_cached_rates = lambda _dates: {}
+
+        def _read(dates: list[str]) -> dict[str, list]:
+            try:
+                return read_cached_rates(dates) or {}
+            except Exception:
+                return {}
+
+        client = self._client
+        if client is not None:
+            dates_loader = getattr(client, "cached_rate_dates", None)
+            rates_loader = getattr(client, "read_cached_rates", None)
+            if callable(dates_loader) and callable(rates_loader):
+                try:
+                    cached_dates = dates_loader() or []
+                except Exception:
+                    cached_dates = []
+                read_cached_rates = rates_loader
+        return build_evolution_display_data(
+            base_date,
+            self.window_var.get(),
+            self.sampling_var.get(),
+            historical,
+            cached_dates,
+            _read,
+            resolve_business_day=self._resolve_sampling_date,
+        )
+
+    def _on_evolution_option_change(self: App, _event: object = None) -> None:
+        """Persist the evolution window/sampling selection and redraw."""
+        window = normalize_window(self.window_var.get())
+        sampling = normalize_sampling(self.sampling_var.get())
+        self.window_var.set(window)
+        self.sampling_var.set(sampling)
+        self.settings["evolution_window"] = window
+        self.settings["evolution_sampling"] = sampling
+        if self.evolution_var.get():
+            self._redraw_chart()
 
     def _redraw_chart(self: App) -> None:
         """Redesenha o gráfico conforme o modo calculado pelo view-model."""
         mode = self._view_model().chart_mode
+        evolution_modes = (
+            ChartMode.EVOLUTION_3D_CONSOLIDATED,
+            ChartMode.EVOLUTION_3D_DETAILED,
+            ChartMode.EVOLUTION_CURVE,
+            ChartMode.EVOLUTION_DETAILED,
+        )
+        display_data = (
+            self._evolution_display_data()
+            if mode in evolution_modes
+            else self.historical_data
+        )
         if mode == ChartMode.EVOLUTION_3D_CONSOLIDATED:
-            render_3d_evolution(self.figure, self.historical_data, consolidated=True)
+            render_3d_evolution(self.figure, display_data, consolidated=True)
             self.figure.gca().set_title(
                 "Evolução 3D da Curva Longa (SELIC Pré)", fontsize=14, y=1.06,
                 ha="center")
         elif mode == ChartMode.EVOLUTION_3D_DETAILED:
-            render_3d_evolution(self.figure, self.historical_data, consolidated=False)
+            render_3d_evolution(self.figure, display_data, consolidated=False)
             self.figure.gca().set_title(
                 "Evolução 3D da Curva Curta (SELIC Pré)", fontsize=14, y=1.06,
                 ha="center")
         elif mode == ChartMode.EVOLUTION_CURVE:
-            render_curve_evolution(self.figure, self.historical_data)
+            render_curve_evolution(self.figure, display_data)
             self.figure.gca().set_title(
                 "Evolução da Curva Longa (SELIC Pré)", fontsize=14, y=0.92)
         elif mode == ChartMode.EVOLUTION_DETAILED:
-            render_detailed_evolution(self.figure, self.historical_data)
+            render_detailed_evolution(self.figure, display_data)
             self.figure.gca().set_title(
                 "Evolução da Curva Curta (SELIC Pré)", fontsize=14, y=0.92)
         elif mode == ChartMode.CONSOLIDATED:
@@ -97,7 +179,9 @@ class ChartMixin:
             self.settings["show_3d"] = False
             self.cb_3d.configure(state=self.tk.DISABLED)
             self._redraw_chart()
+            self._update_button_states()
             return
+        self._update_button_states()
         view_model = self._view_model()
         self.cb_3d.configure(
             state=self.tk.NORMAL

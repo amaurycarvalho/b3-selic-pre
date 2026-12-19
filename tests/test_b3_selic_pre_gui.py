@@ -54,9 +54,15 @@ class SelicPreAppTest(unittest.TestCase):
         self.assertIsNotNone(self.tab.view_consolidated_rb)
         self.assertIsNotNone(self.tab.evolution_cb)
         self.assertIsNotNone(self.tab.cb_3d)
+        self.assertIsNotNone(self.tab.window_combo)
+        self.assertIsNotNone(self.tab.sampling_combo)
         self.assertEqual(self.tab.view_var.get(), "raw")
         self.assertEqual(self.tab.evolution_var.get(), False)
         self.assertEqual(self.tab.var_3d.get(), False)
+        self.assertEqual(self.tab.window_var.get(), "30 dias")
+        self.assertEqual(self.tab.sampling_var.get(), "Semanal")
+        self.assertEqual(str(self.tab.window_combo.cget("state")), "disabled")
+        self.assertEqual(str(self.tab.sampling_combo.cget("state")), "disabled")
 
     def test_export_png_replaced_by_toolbar(self):
         self.assertFalse(hasattr(self.tab, 'export_button'))

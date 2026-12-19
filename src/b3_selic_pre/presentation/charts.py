@@ -73,7 +73,8 @@ def _draw_evolution_arrows(
                 rates_seq.append(rate)
         if len(rates_seq) < 2:
             continue
-        trans_idx = (tick_idx - 1) % 5
+        modulus = max(len(dates_sorted), 1)
+        trans_idx = (tick_idx - 1) % modulus
         if trans_idx >= len(rates_seq) - 1:
             continue
         n_transitions = len(rates_seq) - 1
@@ -132,6 +133,34 @@ def render_chart(fig: Figure, records: list[RateRecord], consolidated: bool = Fa
     apply_tight_layout(fig, context="SELIC: render_chart")
 
 
+def _evolution_styles(n: int, cmap: Colormap) -> tuple[list, list, list]:
+    """Return color, alpha and linewidth ramps for ``n`` evolution curves."""
+    import numpy as np
+
+    if n <= 5:
+        return (
+            cmap(np.linspace(0.3, 0.9, n)),
+            np.linspace(0.6, 1.0, n),
+            np.linspace(1.5, 2.5, n),
+        )
+    colors = cmap(np.linspace(0.3, 0.9, 5))
+    alphas = np.linspace(0.6, 1.0, 5)
+    widths = np.linspace(1.5, 2.5, 5)
+    positions = [max(0, index - (n - 5)) for index in range(n)]
+    return (
+        [colors[position] for position in positions],
+        [alphas[position] for position in positions],
+        [widths[position] for position in positions],
+    )
+
+
+def _evolution_linewidth(index: int, total: int) -> float:
+    """Return 3D linewidth for newest-first index, capped at the 5th curve."""
+    if total <= 5:
+        return (total - 1 - index) * 0.425 + 0.8
+    return (4 - min(index, 4)) * 0.425 + 0.8
+
+
 def render_curve_evolution(fig: Figure, date_rates: dict[str, list[RateRecord]]) -> None:
     """Renderiza a evolução das curvas de taxa ao longo das datas.
 
@@ -140,7 +169,6 @@ def render_curve_evolution(fig: Figure, date_rates: dict[str, list[RateRecord]])
     transição das taxas ano a ano entre as datas consecutivas.
     """
     import matplotlib.pyplot as plt
-    import numpy as np
     fig.clf()
     date_rates = {
         date_str: records for date_str, records in date_rates.items() if records
@@ -151,9 +179,7 @@ def render_curve_evolution(fig: Figure, date_rates: dict[str, list[RateRecord]])
     ax = fig.add_subplot(111)
     dates_sorted = sorted(date_rates.keys())
     n = len(dates_sorted)
-    colors = plt.cm.Blues(np.linspace(0.3, 0.9, n))
-    alphas = np.linspace(0.6, 1.0, n)
-    linewidths = np.linspace(1.5, 2.5, n)
+    colors, alphas, linewidths = _evolution_styles(n, plt.cm.Blues)
     for i, date_str in enumerate(dates_sorted):
         rates = average_rate_by_year(date_rates[date_str])
         years = sorted(rates.keys())
@@ -178,7 +204,6 @@ def render_detailed_evolution(fig: Figure, date_rates: dict[str, list[RateRecord
     marcações no eixo a cada 66 e 22 dias úteis.
     """
     import matplotlib.pyplot as plt
-    import numpy as np
     fig.clf()
     date_rates = {
         date_str: records for date_str, records in date_rates.items() if records
@@ -189,9 +214,7 @@ def render_detailed_evolution(fig: Figure, date_rates: dict[str, list[RateRecord
     ax = fig.add_subplot(111)
     dates_sorted = sorted(date_rates.keys())
     n = len(dates_sorted)
-    colors = plt.cm.Greens(np.linspace(0.3, 0.9, n))
-    alphas = np.linspace(0.6, 1.0, n)
-    linewidths = np.linspace(1.5, 2.5, n)
+    colors, alphas, linewidths = _evolution_styles(n, plt.cm.Greens)
     for i, date_str in enumerate(dates_sorted):
         records = date_rates[date_str]
         days = [r.day252 for r in records]
@@ -224,7 +247,7 @@ def _plot_3d_consolidated_lines(
         x_vals = sorted(y for y in rates if 0 <= y <= 20)
         y_vals = [rates[y] for y in x_vals]
         ax.plot(x_vals, [z_indices[i]] * len(x_vals), y_vals,
-                color="black", linewidth=(n - 1 - i) * 0.425 + 0.8, alpha=0.7)
+                color="black", linewidth=_evolution_linewidth(i, n), alpha=0.7)
 
 
 def _plot_3d_daily_lines(
@@ -237,7 +260,7 @@ def _plot_3d_daily_lines(
         if not days:
             continue
         ax.plot(days, [z_indices[i]] * len(days), rates,
-                color="black", linewidth=(n - 1 - i) * 0.425 + 0.8, alpha=0.7)
+                color="black", linewidth=_evolution_linewidth(i, n), alpha=0.7)
 
 
 def render_3d_evolution(

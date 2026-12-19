@@ -13,7 +13,8 @@ protocolo.
 
 - Python 3.10+.
 - Cache local já preparado, salvo quando `--atualizar` ou `--data` for usado.
-- Cliente MCP que suporte a revisão `2026-07-28`.
+- Cliente MCP que suporte a revisão `2026-07-28` ou uma das revisões legadas
+  suportadas (`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`).
 
 O servidor usa apenas a biblioteca padrão do Python. As dependências gráficas
 (matplotlib, Tk, Pillow) continuam necessárias apenas para a GUI.
@@ -124,9 +125,34 @@ Resposta (resumida):
   `data.supported` e `data.requested`.
 - Requisição sem `_meta` obrigatório: `-32602` (Invalid params).
 - Método desconhecido: `-32601` (Method not found).
-- `initialize` legado: `-32601`, com mensagem que nomeia `2026-07-28`. O
-  servidor não inicia handshake legado.
+- `initialize` legado enviado como primeira requisição ativa a bridge legada;
+  enviado depois de uma requisição moderna recebe `-32601` com mensagem que
+  nomeia `2026-07-28`, sem iniciar handshake legado.
 - Erro de parsing: `-32700`. Requisição inválida: `-32600`.
+
+## Compatibilidade legada (dual-era)
+
+O servidor é dual-era: o protocolo moderno `2026-07-28` continua sendo o padrão
+stateless, e clientes que abrem a conexão com `initialize` são atendidos por
+uma bridge de compatibilidade legada com escopo no processo `stdio`.
+
+- `initialize` como primeira requisição fixa o modo legado na conexão. A
+  resposta contém `protocolVersion`, `capabilities.tools`, `serverInfo` e
+  `instructions`.
+- Versões legadas suportadas: `2024-11-05`, `2025-03-26`, `2025-06-18` e
+  `2025-11-25`. Se a versão pedida estiver na allowlist, a resposta devolve a
+  mesma versão.
+- Versão legada não suportada recebe um `initialize` `result` válido com
+  `protocolVersion` igual a `2025-11-25` (regra de Version Negotiation), sem
+  `-32022` e sem encerrar o processo; o cliente decide se continua.
+- `notifications/initialized` é aceita sem resposta. `ping` devolve resultado
+  vazio. `tools/list` e `tools/call` funcionam sem `_meta` do cliente.
+- Resultados legados omitem campos exclusivos de `2026-07-28` (`resultType` e
+  metadados modernos por resultado), preservando `content`, `structuredContent`
+  e os erros recuperáveis (`motivo`, `detalhe`, `dica`) sem `isError`.
+- Uma conexão que já usou metadados de requisição modernos permanece no modo
+  moderno, com `server/discover`, `-32022` para versão desconhecida e `-32602`
+  para metadados ausentes.
 
 ### `tools/list` e `tools/call`
 
@@ -665,14 +691,15 @@ Exemplo com o binário local:
 - O lock de ação cobre `atualizar` e a preparação do MCP. `consultar`,
   `exportar` e a GUI ainda podem gravar cache concorrentemente; a escrita é
   atômica para evitar leitura de conteúdo parcial.
-- Clientes legados que enviam `initialize` recebem erro; é necessário um cliente
-  com suporte a `2026-07-28`.
+- Clientes legados que iniciam com `initialize` usam a bridge de compatibilidade
+  com as revisões da allowlist; clientes modernos usam `2026-07-28` sem
+  handshake.
 
 ## Solução de problemas
 
 | Sintoma | Causa provável | Ação |
 | --- | --- | --- |
-| `initialize` rejeitado | Cliente legado | Atualize o cliente para `2026-07-28` |
+| `initialize` rejeitado com `-32601` | `initialize` enviado após requisição moderna na mesma conexão | Abra uma nova conexão iniciando com `initialize` ou use `2026-07-28` |
 | `cache_vazio` | Sem cache e sem settings | Rode `b3-selic-pre mcp --atualizar` |
 | `sem_dados` | Data sem entrada no cache | Prepare a data com `--data` |
 | `data_antiga` | Data fora dos últimos 30 dias | Use uma data recente |

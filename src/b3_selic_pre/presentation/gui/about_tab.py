@@ -35,7 +35,8 @@ ABOUT_SECTIONS = (
     (
         "Interface gráfica",
         (
-            "Abas: SELIC Pré (curva, evolução, 3D e análise), Tesouro Direto "
+            "Abas: SELIC Pré (curva, evolução com janela e amostragem sobre o "
+            "cache, 3D e análise), Tesouro Direto "
             "(Visão geral, Estoque e Apetite do mercado), Câmbio e Reserva "
             "(Dólar e Ouro e Reservas Internacionais), Monetário (M2), "
             "Feriados e Sobre. As abas carregam o cache local na primeira "

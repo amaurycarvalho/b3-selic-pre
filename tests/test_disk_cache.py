@@ -1003,3 +1003,71 @@ class DiskCacheReadOnlyTest(unittest.TestCase):
         temp_files = list(self.tmpdir.glob("*.tmp"))
         self.assertEqual(temp_files, [])
         self.assertEqual(self.cache.get("2026-06-17"), self.records)
+
+
+class CachedClientReadOnlyTest(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = Path(__file__).parent / "__cached_client_readonly_test__"
+        self.tmpdir.mkdir(exist_ok=True)
+        self.cache = DiskCache(cache_dir=str(self.tmpdir))
+        self.records = [RateRecord(day252=1, day360=1, rate="14,65")]
+        self.cache.put("2026-06-10", self.records)
+        self.cache.put("2026-06-17", self.records)
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _snapshot(self):
+        return {
+            path.name: path.read_bytes()
+            for path in sorted(self.tmpdir.iterdir())
+        }
+
+    def test_cached_rate_dates_and_read_rates_are_read_only(self):
+        from b3_selic_pre.infrastructure.cached_client import CachedB3Client
+
+        client = CachedB3Client(cache_dir=str(self.tmpdir))
+        before = self._snapshot()
+        with mock.patch(
+            "b3_selic_pre.infrastructure.cached_client.b3_client"
+        ) as mock_b3:
+            dates = client.cached_rate_dates()
+            rates = client.read_cached_rates()
+        self.assertEqual(dates, ["2026-06-10", "2026-06-17"])
+        self.assertEqual(rates, {
+            "2026-06-10": self.records,
+            "2026-06-17": self.records,
+        })
+        self.assertEqual(self._snapshot(), before)
+        for name in (
+            "fetch_reference_rates",
+            "fetch_rates_download",
+            "fetch_rates_for_date",
+        ):
+            getattr(mock_b3, name).assert_not_called()
+
+    def test_read_cached_rates_ignores_missing_and_does_not_create_file(self):
+        from b3_selic_pre.infrastructure.cached_client import CachedB3Client
+
+        client = CachedB3Client(cache_dir=str(self.tmpdir))
+        before = self._snapshot()
+        rates = client.read_cached_rates(["2026-06-17", "2026-06-18"])
+        self.assertEqual(rates, {"2026-06-17": self.records})
+        self.assertEqual(self._snapshot(), before)
+
+    def test_corrupt_entry_is_ignored_without_deletion(self):
+        from b3_selic_pre.infrastructure.cached_client import CachedB3Client
+
+        corrupt = self.tmpdir / "2026-06-18.json"
+        corrupt.write_text("not json", encoding="utf-8")
+        client = CachedB3Client(cache_dir=str(self.tmpdir))
+        before = self._snapshot()
+        self.assertEqual(
+            client.cached_rate_dates(), ["2026-06-10", "2026-06-17"]
+        )
+        self.assertEqual(
+            client.read_cached_rates(["2026-06-18"]),
+            {},
+        )
+        self.assertEqual(self._snapshot(), before)

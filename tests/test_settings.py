@@ -257,3 +257,41 @@ class SettingsDataReferenciaTest(unittest.TestCase):
         )
         settings = Settings(path=self.path)
         self.assertEqual(settings.get("data_referencia"), "")
+
+
+class EvolutionSamplingSettingsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = Path(__file__).parent / "__evolution_sampling_settings__"
+        self.tmpdir.mkdir(exist_ok=True)
+        self.path = self.tmpdir / "settings.json"
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def test_defaults_are_30_dias_and_semanal(self):
+        settings = Settings(path=self.path)
+        self.assertEqual(settings.evolution_window(), "30 dias")
+        self.assertEqual(settings.evolution_sampling(), "Semanal")
+
+    def test_persists_window_and_sampling(self):
+        settings = Settings(path=self.path)
+        settings["evolution_window"] = "180 dias"
+        settings["evolution_sampling"] = "Mediana"
+        reloaded = Settings(path=self.path)
+        self.assertEqual(reloaded.evolution_window(), "180 dias")
+        self.assertEqual(reloaded.evolution_sampling(), "Mediana")
+
+    def test_invalid_saved_values_fall_back_to_defaults(self):
+        self.path.write_text(
+            json.dumps(
+                {
+                    "evolution_window": "invalida",
+                    "evolution_sampling": "Tudo",
+                }
+            ),
+            encoding="utf-8",
+        )
+        settings = Settings(path=self.path)
+        self.assertEqual(settings.evolution_window(), "30 dias")
+        self.assertEqual(settings.evolution_sampling(), "Semanal")

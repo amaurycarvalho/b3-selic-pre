@@ -20,8 +20,10 @@ FEATURES_SUMMARY = (
         "(M2), Feriados e Sobre."
     ),
     (
-        "Curva SELIC Pré da B3 com gráficos de curva, evolução histórica e "
-        "visão 3D, análise automática em linguagem simples, cópia e exportação."
+        "Curva SELIC Pré da B3 com gráficos de curva, evolução histórica com "
+        "janela (30 dias a Tudo) e amostragem (Semanal, Fibonacci, Quinzenal, "
+        "Mensal, Aleatório e Mediana) sobre o cache, visão 3D, análise automática "
+        "em linguagem simples, cópia e exportação."
     ),
     (
         "Tesouro Direto com vendas, recompras, cupons, vencimentos, estoque e "

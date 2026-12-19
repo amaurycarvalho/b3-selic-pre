@@ -49,10 +49,16 @@ class Dispatcher:
         self: Dispatcher,
         message: dict[str, object],
         event: object,
+        legacy: bool = False,
+        client_capabilities: dict[str, object] | None = None,
     ) -> dict[str, object]:
         """Dispatch one request to the matching protocol method."""
         method = message.get("method")
         params = message.get("params")
+        if legacy:
+            return self._dispatch_legacy(
+                method, params, event, client_capabilities
+            )
         if method == "initialize":
             raise protocol.initialize_error()
         if method not in ("server/discover", "tools/list", "tools/call"):
@@ -66,6 +72,44 @@ class Dispatcher:
         if method == "tools/list":
             return self._list_tools(params)
         return self._call_tool(params, event)
+
+    def _dispatch_legacy(
+        self: Dispatcher,
+        method: object,
+        params: object,
+        event: object,
+        client_capabilities: dict[str, object] | None,
+    ) -> dict[str, object]:
+        if method == "initialize":
+            requested = (
+                params.get("protocolVersion") if isinstance(params, dict) else None
+            )
+            return protocol.legacy_initialize_result(requested, INSTRUCTIONS)
+        if method == "ping":
+            return {}
+        if method in ("tools/list", "tools/call"):
+            translated = self._legacy_params(params, client_capabilities)
+            protocol.validate_meta(translated)
+            if method == "tools/list":
+                return protocol.legacy_result(self._list_tools(translated))
+            return protocol.legacy_result(self._call_tool(translated, event))
+        raise protocol.JsonRpcError(
+            protocol.METHOD_NOT_FOUND,
+            f"Method not found: {method}",
+        )
+
+    @staticmethod
+    def _legacy_params(
+        params: object,
+        client_capabilities: dict[str, object] | None,
+    ) -> dict[str, object]:
+        translated = dict(params) if isinstance(params, dict) else {}
+        raw_meta = translated.get("_meta")
+        meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+        meta[protocol.META_VERSION] = protocol.PROTOCOL_VERSION
+        meta[protocol.META_CAPABILITIES] = dict(client_capabilities or {})
+        translated["_meta"] = meta
+        return translated
 
     @staticmethod
     def _list_tools(params: object) -> dict[str, object]:

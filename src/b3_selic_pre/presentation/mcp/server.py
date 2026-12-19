@@ -10,6 +10,7 @@ from typing import TextIO
 
 from b3_selic_pre.presentation.mcp import protocol
 from b3_selic_pre.presentation.mcp.dispatch import Dispatcher
+from b3_selic_pre.presentation.mcp.session import ConnectionState
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,7 @@ class McpServer:
         self._pending: dict[tuple[str, object], threading.Event] = {}
         self._pending_lock = threading.Lock()
         self._threads: list[threading.Thread] = []
+        self._session = ConnectionState()
 
     def run(
         self: McpServer,
@@ -53,6 +55,7 @@ class McpServer:
         output_stream: TextIO | None = None,
     ) -> int:
         """Read JSON-RPC messages until EOF and return exit code 0."""
+        self._session = ConnectionState()
         input_stream = input_stream or sys.stdin
         old_stdout = sys.stdout
         self._out = output_stream or old_stdout
@@ -106,6 +109,7 @@ class McpServer:
             return
         if "id" not in message:
             return
+        legacy, capabilities = self._session.resolve(message)
         key = self._request_key(message.get("id"))
         event = threading.Event()
         if key is not None:
@@ -113,7 +117,7 @@ class McpServer:
                 self._pending[key] = event
         thread = threading.Thread(
             target=self._process,
-            args=(message, event, key),
+            args=(message, event, key, legacy, capabilities),
             daemon=True,
         )
         self._threads.append(thread)
@@ -143,13 +147,20 @@ class McpServer:
         message: dict[str, object],
         event: threading.Event,
         key: tuple[str, object] | None,
+        legacy: bool,
+        capabilities: dict[str, object],
     ) -> None:
         request_id = message.get("id")
         try:
             if event.is_set():
                 return
             try:
-                payload = self._dispatcher.dispatch(message, event)
+                payload = self._dispatcher.dispatch(
+                    message,
+                    event,
+                    legacy=legacy,
+                    client_capabilities=capabilities,
+                )
             except protocol.JsonRpcError as exc:
                 if not event.is_set():
                     self._write(
@@ -171,6 +182,8 @@ class McpServer:
                         },
                         is_error=True,
                     )
+                    if legacy:
+                        payload = protocol.legacy_result(payload)
                     self._write(
                         protocol.success_response(request_id, payload)
                     )

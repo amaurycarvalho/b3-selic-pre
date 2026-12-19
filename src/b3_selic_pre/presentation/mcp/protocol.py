@@ -8,6 +8,8 @@ from b3_selic_pre import __version__
 
 PROTOCOL_VERSION = "2026-07-28"
 SUPPORTED_VERSIONS = (PROTOCOL_VERSION,)
+LEGACY_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
+LATEST_LEGACY_VERSION = LEGACY_VERSIONS[-1]
 SERVER_NAME = "b3-selic-pre"
 
 META_VERSION = "io.modelcontextprotocol/protocolVersion"
@@ -97,6 +99,45 @@ def initialize_error() -> JsonRpcError:
         "Use server/discover.",
         {"supported": list(SUPPORTED_VERSIONS)},
     )
+
+
+def negotiate_legacy_version(requested: object) -> str:
+    """Return the requested legacy version or the latest supported one."""
+    if isinstance(requested, str) and requested in LEGACY_VERSIONS:
+        return requested
+    return LATEST_LEGACY_VERSION
+
+
+def legacy_initialize_result(
+    requested_version: object,
+    instructions: str,
+) -> dict[str, object]:
+    """Build a legacy ``initialize`` result with negotiated version."""
+    return {
+        "protocolVersion": negotiate_legacy_version(requested_version),
+        "capabilities": {"tools": {}},
+        "serverInfo": server_info(),
+        "instructions": instructions,
+    }
+
+
+def legacy_result(payload: dict[str, object]) -> dict[str, object]:
+    """Strip modern-only fields from a result for legacy clients."""
+    legacy = {
+        key: value for key, value in payload.items() if key != "resultType"
+    }
+    meta = legacy.get("_meta")
+    if isinstance(meta, dict):
+        remaining = {
+            key: value
+            for key, value in meta.items()
+            if key != META_SERVER_INFO
+        }
+        if remaining:
+            legacy["_meta"] = remaining
+        else:
+            legacy.pop("_meta", None)
+    return legacy
 
 
 def result(payload: dict[str, object]) -> dict[str, object]:

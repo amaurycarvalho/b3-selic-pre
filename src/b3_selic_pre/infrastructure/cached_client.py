@@ -11,6 +11,7 @@ from b3_selic_pre.application.errors import CommunicationError
 from b3_selic_pre.application.use_cases import evolution_dates
 from b3_selic_pre.domain.models import RateRecord
 from b3_selic_pre.infrastructure import b3_client
+from b3_selic_pre.infrastructure.cached_readonly import CachedReadOnlyMixin
 from b3_selic_pre.infrastructure.disk_cache import DiskCache
 
 _PER_DATE_COMMUNICATION_ERRORS = (
@@ -34,7 +35,7 @@ def _wrap_communication_errors(
     return wrapper
 
 
-class CachedB3Client:
+class CachedB3Client(CachedReadOnlyMixin):
     """B3 client that caches fetched rates on disk to avoid re-fetching."""
 
     def __init__(

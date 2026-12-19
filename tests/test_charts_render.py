@@ -38,6 +38,7 @@ class RecordingAx:
         self._view_init = None
         self._surface_kwargs = None
         self._yticklabels_kwargs = None
+        self._yticklabels_args = None
 
     def plot(self, *args, **kwargs):
         self.calls["plot"].append((args, kwargs))
@@ -69,6 +70,7 @@ class RecordingAx:
         pass
 
     def set_yticklabels(self, *args, **kwargs):
+        self._yticklabels_args = args
         self._yticklabels_kwargs = kwargs
 
     def set_xticks(self, ticks, *args, **kwargs):
@@ -774,3 +776,111 @@ class SelicLegendTest(unittest.TestCase):
             },
         )
         self.assertEqual(fig.axes[0]._legend_kwargs["loc"], "upper right")
+
+
+class EvolutionNCurvesTest(unittest.TestCase):
+    def _rates(self, count):
+        return {
+            f"2026-01-{index + 1:02d}": _records((1, 14.0), (365, 15.0))
+            for index in range(count)
+        }
+
+    def test_curve_evolution_more_than_five_reuses_fifth_style(self):
+        fig = RecordingFig()
+        render_curve_evolution(fig, self._rates(7))
+        plots = fig.axes[0].calls["plot"]
+        widths = [kwargs["linewidth"] for _, kwargs in plots]
+        alphas = [kwargs["alpha"] for _, kwargs in plots]
+        colors = [kwargs["color"] for _, kwargs in plots]
+        self.assertEqual(len(plots), 7)
+        self.assertAlmostEqual(widths[0], 1.5)
+        self.assertAlmostEqual(widths[1], 1.5)
+        self.assertAlmostEqual(widths[2], 1.5)
+        self.assertAlmostEqual(widths[3], 1.75)
+        self.assertAlmostEqual(widths[6], 2.5)
+        self.assertEqual(tuple(colors[0]), tuple(colors[2]))
+        self.assertEqual(alphas[0], alphas[2])
+
+    def test_detailed_evolution_more_than_five_reuses_fifth_style(self):
+        fig = RecordingFig()
+        render_detailed_evolution(fig, self._rates(7))
+        plots = fig.axes[0].calls["plot"]
+        widths = [kwargs["linewidth"] for _, kwargs in plots]
+        self.assertEqual(len(plots), 7)
+        self.assertAlmostEqual(widths[0], 1.5)
+        self.assertAlmostEqual(widths[2], 1.5)
+        self.assertAlmostEqual(widths[3], 1.75)
+        self.assertAlmostEqual(widths[6], 2.5)
+
+    def test_five_curves_keep_exact_ramp(self):
+        fig = RecordingFig()
+        render_curve_evolution(fig, self._rates(5))
+        widths = [
+            kwargs["linewidth"]
+            for _, kwargs in fig.axes[0].calls["plot"]
+        ]
+        self.assertEqual(widths, [1.5, 1.75, 2.0, 2.25, 2.5])
+
+    def test_arrows_cycle_by_modulus_n(self):
+        ax = RecordingAx()
+        dates = [f"d{i}" for i in range(7)]
+
+        def sample(date_str, tick):
+            return {1: 14.0, 2: 15.0, 3: 16.0, 4: 17.0,
+                    5: 18.0, 6: 19.0, 7: 20.0}.get(tick)
+
+        _draw_evolution_arrows(
+            ax, dates, [1, 2, 3, 4, 5, 6, 7], list, sample
+        )
+        self.assertEqual(len(ax.calls["quiver"]), 6)
+        positions = [args[0][0] for args, _ in ax.calls["quiver"]]
+        self.assertEqual(
+            positions, [2.0, 3.06, 4.12, 5.18, 6.24, 7.30]
+        )
+
+    def test_median_labels_reach_curve_and_detailed_legends(self):
+        date_rates = {
+            "Mediana 2026-01-01..2026-01-31": _records((1, 14.0)),
+            "Mediana 2026-02-01..2026-02-28": _records((1, 15.0)),
+        }
+        fig = RecordingFig()
+        render_curve_evolution(fig, date_rates)
+        labels = [
+            kwargs["label"]
+            for _, kwargs in fig.axes[0].calls["plot"]
+        ]
+        self.assertEqual(labels, list(date_rates))
+        fig = RecordingFig()
+        render_detailed_evolution(fig, date_rates)
+        labels = [
+            kwargs["label"]
+            for _, kwargs in fig.axes[0].calls["plot"]
+        ]
+        self.assertEqual(labels, list(date_rates))
+
+    def test_3d_more_than_five_caps_linewidth_and_orders_labels(self):
+        fig = RecordingFig()
+        render_3d_evolution(fig, self._rates(7))
+        ax = fig.axes[0]
+        widths = [kwargs["linewidth"] for _, kwargs in ax.calls["plot"]]
+        self.assertEqual(len(widths), 7)
+        self.assertAlmostEqual(max(widths), 2.5)
+        self.assertEqual(sum(1 for width in widths if abs(width - 0.8) < 1e-9), 3)
+        labels = list(ax._yticklabels_args[0])
+        self.assertEqual(labels, sorted(self._rates(7), reverse=True))
+
+    def test_3d_median_labels_ordered_newest_bucket_first(self):
+        date_rates = {
+            "Mediana 2026-01-01..2026-01-31": _records((1, 14.0)),
+            "Mediana 2026-02-01..2026-02-28": _records((1, 15.0)),
+        }
+        fig = RecordingFig()
+        render_3d_evolution(fig, date_rates, consolidated=True)
+        labels = list(fig.axes[0]._yticklabels_args[0])
+        self.assertEqual(
+            labels,
+            [
+                "Mediana 2026-02-01..2026-02-28",
+                "Mediana 2026-01-01..2026-01-31",
+            ],
+        )

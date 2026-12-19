@@ -18,7 +18,9 @@ Dois modos base selecionáveis por radio button, com opção adicional de evolu�
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Detalhado**           | Curva completa Dias úteis × taxa (linha verde), com grid trimestral (~66 DU) e ticks finos a cada ~22 DU                                                                                    |
 | **Consolidado**         | Envelope anual consolidado (taxa mínima em azul, máxima em vermelho), com grid trienal (3 anos) e ticks finos a cada ano                                                                    |
-| **Evolução da curva** ☐ | Checkbox que sobrepõe 5 curvas históricas (hoje, 7, 14, 21, 28 dias atrás) com gradiente de cor e flechas quiver nos ticks secundários (~22 DU / ~1 ano), combinável com qualquer modo base |
+| **Evolução da curva** ☐ | Checkbox que sobrepõe curvas históricas (padrão 5 curvas: hoje, 7, 14, 21 e 28 dias atrás) com gradiente de cor e flechas quiver nos ticks secundários (~22 DU / ~1 ano), combinável com qualquer modo base |
+| **Janela:** | Combobox de janela de visualização dos dados: `30 dias` (padrão), `60 dias`, `90 dias`, `180 dias`, `360 dias` e `Tudo`; filtra as datas já existentes no cache local até a data-base |
+| **Amostragem:** | Combobox de estilo de amostragem: `Semanal` (padrão), `Fibonacci`, `Quinzenal`, `Mensal`, `Aleatório` e `Mediana`; define o subconjunto exibido na legenda e nos gráficos de evolução 2D/3D |
 | **3D** ☐                | Checkbox que renderiza a evolução como superfície 3D (plot_surface com colormap RdYlGn_r), disponível apenas quando "Evolução da curva" está ativo; compatível com Detalhado e Consolidado |
 | **Análise** ☐           | Checkbox que exibe um sidebar à direita com dois sub-paineis de análise textual: "Resumo Executivo — Curva Atual" (nível) e "Evolução da Curva" (delta, se modo Evolução ativo)          |
 
@@ -28,6 +30,8 @@ Use o botão `📅` ao lado do campo de data para abrir um calendário popup.
 **Limite de consulta**: nos modos Detalhado e Consolidado, apenas datas nos últimos 30 dias corridos são aceitas.
 
 **Evolução da curva**: ao marcar o checkbox, a data é automaticamente alterada para a data atual. O sistema busca as 5 curvas (28, 21, 14, 7, 0 dias atrás) em paralelo e as sobrepõe ao gráfico do modo base ativo. Quando **Análise** também está ativo, o sidebar passa a exibir o sub-painel "Resumo Executivo — Evolução da Curva" com os deltas entre a curva atual e a imediatamente anterior.
+
+Os comboboxes de janela e amostragem atuam apenas sobre datas já presentes no cache local, em modo somente leitura, sem alterar a carga das 5 datas atuais nem disparar requisições à B3. A janela é ancorada na data-base e inclui `30/60/90/180/360` dias ou `Tudo`. A amostragem aplica as regras existentes de dia útil, proximidade no cache e deduplicação: `Semanal` usa alvos a cada 7 dias (em 30 dias reproduz as 5 curvas atuais); `Fibonacci` usa a base mais 1, 2, 3, 5, 8, 13, 21... dias; `Quinzenal` usa 14 dias; `Mensal` usa meses de calendário; `Aleatório` seleciona 10% das datas em cache (arredondado para cima, mínimo 1, com seleção estável); `Mediana` divide a janela em 5 intervalos iguais e gera uma curva por intervalo com a mediana da taxa por `day252`. As 5 curvas mais recentes mantêm o gradiente/espessura atuais e curvas mais antigas reutilizam os parâmetros da 5ª; no 3D, as camadas vão de Z=0 (mais recente) a Z=N-1. A cópia de dados e a análise lateral continuam usando o histórico completo carregado.
 
 Recursos disponíveis:
 
@@ -188,6 +192,13 @@ Configurações salvas em `~/.config/b3-selic-pre/settings.json`.
 | `stability_window` | `4` | Número de curvas históricas para calcular estabilidade |
 | `stability_fallback` | `"default"` | Comportamento quando não há histórico suficiente |
 | `faixas_estabilidade` | `[5.0, 10.0, 20.0, 35.0]` | Limites das faixas de estabilidade (bps) |
+
+### evolution_window / evolution_sampling
+
+| Parâmetro | Default | Descrição |
+|---|---|---|
+| `evolution_window` | `"30 dias"` | Janela de visualização da evolução (`30/60/90/180/360 dias` ou `"Tudo"`); valores inválidos usam `30 dias` |
+| `evolution_sampling` | `"Semanal"` | Estilo de amostragem (`Semanal`, `Fibonacci`, `Quinzenal`, `Mensal`, `Aleatório` ou `Mediana`); valores inválidos usam `Semanal` |
 
 ### curva_evolucao
 

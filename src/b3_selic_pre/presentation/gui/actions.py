@@ -44,6 +44,8 @@ class ActionsMixin:
             self.view_raw_rb: "Exibe todos os vencimentos disponíveis",
             self.view_consolidated_rb: "Agrupa os vencimentos por ano",
             self.evolution_cb: "Carrega automaticamente os últimos 5 pregões",
+            self.window_combo: "Janela de visualização dos dados em cache",
+            self.sampling_combo: "Estilo de amostragem das curvas em cache",
             self.cb_3d: "Exibe a evolução temporal em três dimensões",
             self.sidebar_cb: "Exibe painel com análise da curva",
         }

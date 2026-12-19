@@ -12,6 +12,13 @@ import platform
 import uuid
 from pathlib import Path
 
+from b3_selic_pre.application.evolution_sampling import (
+    DEFAULT_SAMPLING,
+    DEFAULT_WINDOW,
+    normalize_sampling,
+    normalize_window,
+)
+
 DEFAULT_LOG_RETENTION_DAYS = 7
 
 DEFAULT_SETTINGS = {
@@ -20,6 +27,8 @@ DEFAULT_SETTINGS = {
     "view_mode": "raw",
     "log_retention_days": DEFAULT_LOG_RETENTION_DAYS,
     "evolution": False,
+    "evolution_window": DEFAULT_WINDOW,
+    "evolution_sampling": DEFAULT_SAMPLING,
     "show_3d": False,
     "sidebar": False,
     "curva_juros": {
@@ -104,6 +113,16 @@ class Settings:
     def get(self: Settings, key: str, default: object = None) -> object:
         """Return the value for ``key`` or ``default`` if absent."""
         return self._data.get(key, default)
+
+    def evolution_window(self: Settings) -> str:
+        """Return the validated evolution display window."""
+        return normalize_window(self.get("evolution_window", DEFAULT_WINDOW))
+
+    def evolution_sampling(self: Settings) -> str:
+        """Return the validated evolution sampling style."""
+        return normalize_sampling(
+            self.get("evolution_sampling", DEFAULT_SAMPLING)
+        )
 
     def log_retention_days(self: Settings) -> int:
         """Return the validated log retention period in days."""

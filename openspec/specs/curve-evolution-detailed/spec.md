@@ -5,11 +5,16 @@ Allow users to visualize how the SELIC Pré interest rate curve has moved over t
 ## Requirements
 
 ### Requirement: Detailed evolution chart rendering (Dias úteis × TAXA)
-The system SHALL provide a function `render_detailed_evolution(fig, date_rates)` that plots 5 superposed lines of individual rate records (Dias úteis × TAXA) with gradient coloring, a date legend, and quiver arrows at minor tick positions showing rate change direction.
+The system SHALL provide `render_detailed_evolution(fig, date_rates)` plotting `N` superposed lines of individual rates (Dias úteis × TAXA) with gradient coloring, a label legend and quiver arrows at minor ticks. The five most recent curves SHALL use the existing five-step gradient, alpha and linewidth ramp; older curves SHALL reuse the fifth most recent curve's style, and arrow cycling SHALL use modulus `N`.
 
 #### Scenario: Five detailed lines are plotted with green gradient
 - **WHEN** `render_detailed_evolution` is called with data for 5 dates
 - **THEN** the chart shows 5 lines in the range 0–756 Dias úteis, with the oldest curve having the lightest green color and the newest having the darkest green color
+
+#### Scenario: Curves beyond five reuse the fifth style
+- **WHEN** `render_detailed_evolution` is called with data for more than 5 dates
+- **THEN** the 5 most recent curves use the existing five-step gradient, alpha and linewidth ramp
+- **THEN** curves older than the fifth most recent reuse the color, alpha and linewidth of the fifth most recent curve
 
 #### Scenario: X-axis label shows "Dias úteis"
 - **WHEN** `render_detailed_evolution` is called with data
@@ -22,15 +27,19 @@ The system SHALL provide a function `render_detailed_evolution(fig, date_rates)`
 #### Scenario: Quiver arrows show rate change direction at minor tick positions
 - **WHEN** `render_detailed_evolution` is called with data containing rates at minor tick positions (~22 DU intervals)
 - **THEN** the chart shows quiver arrows at those minor tick positions indicating the rate change direction between consecutive dates, using nearest-match per date for rate lookup (tolerance 22)
-- **AND** at most one arrow is drawn per tick position, cycling through transitions by offset (oldest curve at offset 1, step 5)
+- **AND** at most one arrow is drawn per tick position, cycling through transitions by offset with modulus `N` for `N` curves
 
 #### Scenario: Y-axis auto-scales to fit all data
 - **WHEN** the detailed evolution chart is rendered
-- **THEN** the Y-axis range is automatically set to include all 5 curves with margins
+- **THEN** the Y-axis range is automatically set to include all displayed curves with margins
 
 #### Scenario: Legend identifies each date
-- **WHEN** the detailed evolution chart is rendered
-- **THEN** the legend contains 5 entries showing each date in ISO format (YYYY-MM-DD)
+- **WHEN** the detailed evolution chart is rendered with `N` sampled dates
+- **THEN** the legend contains `N` entries showing each date in ISO format (YYYY-MM-DD)
+
+#### Scenario: Legend shows median period labels
+- **WHEN** the detailed evolution chart is rendered with `Mediana`
+- **THEN** the legend contains one entry per generated interval with the label `Mediana YYYY-MM-DD..YYYY-MM-DD`
 
 #### Scenario: Empty data shows placeholder
 - **WHEN** `render_detailed_evolution` is called with an empty `date_rates` dict

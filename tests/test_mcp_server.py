@@ -7,10 +7,20 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from b3_selic_pre.domain.models import RateRecord
 from b3_selic_pre.infrastructure.disk_cache import DiskCache
+from b3_selic_pre.presentation.mcp import protocol
 from b3_selic_pre.presentation.mcp import tools as tool_module
 from b3_selic_pre.presentation.mcp.server import McpServer
+
+LEGACY_VERSIONS = (
+    "2024-11-05",
+    "2025-03-26",
+    "2025-06-18",
+    "2025-11-25",
+)
 
 META = {
     "_meta": {
@@ -69,6 +79,30 @@ def _line(method, params, request_id):
     )
 
 
+def _notification(method, params=None):
+    message = {"jsonrpc": "2.0", "method": method}
+    if params is not None:
+        message["params"] = params
+    return json.dumps(message)
+
+
+def _initialize(version, request_id=1, capabilities=None):
+    params = {
+        "protocolVersion": version,
+        "capabilities": capabilities or {},
+        "clientInfo": {"name": "legacy-client", "version": "1.0"},
+    }
+    return _line("initialize", params, request_id)
+
+
+def _legacy_call(name, arguments, request_id):
+    return _line(
+        "tools/call",
+        {"name": name, "arguments": arguments},
+        request_id,
+    )
+
+
 def _run(lines, cache, settings):
     inp = io.StringIO("\n".join(lines) + "\n")
     out = io.StringIO()
@@ -121,14 +155,22 @@ class TestProtocol:
         assert error["code"] == -32022
         assert error["data"]["supported"] == ["2026-07-28"]
 
-    def test_initialize_is_rejected_with_supported_version(self):
+    def test_initialize_after_modern_request_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, messages = _run(
-                [_line("initialize", {}, 1)], DiskCache(tmp), _Settings()
+                [
+                    _line("server/discover", META, 1),
+                    _line("initialize", {}, 2),
+                ],
+                DiskCache(tmp),
+                _Settings(),
             )
-        error = messages[0]["error"]
+        by_id = {message["id"]: message for message in messages}
+        assert "result" in by_id[1]
+        error = by_id[2]["error"]
         assert error["code"] == -32601
         assert "2026-07-28" in error["message"]
+        assert "result" not in by_id[2]
 
     def test_parse_error(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -144,6 +186,171 @@ class TestProtocol:
                 [_line("unknown/method", META, 1)], DiskCache(tmp), _Settings()
             )
         assert messages[0]["error"]["code"] == -32601
+
+
+class TestLegacyBridge:
+    @pytest.mark.parametrize("version", LEGACY_VERSIONS)
+    def test_initialize_supported_version_is_preserved(self, version):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, messages = _run(
+                [_initialize(version)], DiskCache(tmp), _Settings()
+            )
+        result = messages[0]["result"]
+        assert result["protocolVersion"] == version
+        assert result["capabilities"] == {"tools": {}}
+        assert result["serverInfo"]["name"] == "b3-selic-pre"
+        assert "resultType" not in result
+
+    def test_initialize_unsupported_version_negotiates_latest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, messages = _run(
+                [
+                    _initialize("1900-01-01", 1),
+                    _line("ping", {}, 2),
+                ],
+                DiskCache(tmp),
+                _Settings(),
+            )
+        by_id = {message["id"]: message for message in messages}
+        assert by_id[1]["result"]["protocolVersion"] == "2025-11-25"
+        assert "error" not in by_id[1]
+        assert by_id[2]["result"] == {}
+
+    def test_notifications_initialized_has_no_response(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, messages = _run(
+                [
+                    _initialize("2025-11-25", 1),
+                    _notification("notifications/initialized"),
+                    _line("ping", {}, 2),
+                ],
+                DiskCache(tmp),
+                _Settings(),
+            )
+        assert {message["id"] for message in messages} == {1, 2}
+
+    def test_legacy_tools_list_without_meta_matches_modern(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = DiskCache(tmp)
+            _, modern = _run(
+                [_line("tools/list", META, 1)], cache, _Settings()
+            )
+            _, legacy = _run(
+                [
+                    _initialize("2025-06-18", 1),
+                    _line("tools/list", {}, 2),
+                ],
+                cache,
+                _Settings(),
+            )
+        modern_tools = modern[0]["result"]["tools"]
+        legacy_result = legacy[1]["result"]
+        assert legacy_result["tools"] == modern_tools
+        assert "resultType" not in legacy_result
+        assert "_meta" not in legacy_result
+
+    def test_legacy_tools_call_without_meta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = DiskCache(tmp)
+            today = _populate(cache)
+            settings = _Settings({"data_referencia": today})
+            _, messages = _run(
+                [
+                    _initialize(
+                        "2025-11-25",
+                        1,
+                        {"roots": {"listChanged": True}},
+                    ),
+                    _notification("notifications/initialized"),
+                    _legacy_call("data_referencia", {}, 2),
+                ],
+                cache,
+                settings,
+            )
+        by_id = {message["id"]: message for message in messages}
+        result = by_id[2]["result"]
+        payload = result["structuredContent"]
+        assert payload["data_referencia"] == today
+        assert "resultType" not in result
+        assert "isError" not in result
+        assert result["content"][0]["type"] == "text"
+
+    def test_legacy_recoverable_error_has_no_is_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, messages = _run(
+                [
+                    _initialize("2025-11-25", 1),
+                    _legacy_call("data_referencia", {}, 2),
+                ],
+                DiskCache(tmp),
+                _Settings(),
+            )
+        by_id = {message["id"]: message for message in messages}
+        result = by_id[2]["result"]
+        payload = result["structuredContent"]
+        assert payload["motivo"] == "cache_vazio"
+        assert payload["detalhe"]
+        assert payload["dica"]
+        assert "isError" not in result
+        assert "resultType" not in result
+
+    def test_legacy_internal_error_keeps_server_alive(self):
+        calls = [RuntimeError("boom"), {"data_referencia": "2026-06-10"}]
+
+        def fake_call(*args, **kwargs):
+            value = calls.pop(0)
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(tool_module, "call_tool", side_effect=fake_call):
+                _, messages = _run(
+                    [
+                        _initialize("2025-11-25", 1),
+                        _legacy_call("data_referencia", {}, 2),
+                        _legacy_call("data_referencia", {}, 3),
+                    ],
+                    DiskCache(tmp),
+                    _Settings(),
+                )
+        by_id = {message["id"]: message for message in messages}
+        assert by_id[2]["result"]["isError"] is True
+        assert "resultType" not in by_id[2]["result"]
+        assert by_id[3]["result"]["structuredContent"] == {
+            "data_referencia": "2026-06-10"
+        }
+
+    def test_legacy_unknown_tool_and_method(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, messages = _run(
+                [
+                    _initialize("2025-11-25", 1),
+                    _legacy_call("nope", {}, 2),
+                    _line("unknown/method", {}, 3),
+                ],
+                DiskCache(tmp),
+                _Settings(),
+            )
+        by_id = {message["id"]: message for message in messages}
+        assert by_id[2]["error"]["code"] == -32602
+        assert by_id[3]["error"]["code"] == -32601
+
+    def test_legacy_protocol_helpers(self):
+        payload = protocol.legacy_result(
+            protocol.tool_result({"motivo": "x"}, is_error=True)
+        )
+        assert "resultType" not in payload
+        assert "_meta" not in payload
+        assert payload["content"][0]["type"] == "text"
+        assert payload["structuredContent"] == {"motivo": "x"}
+        assert payload["isError"] is True
+
+        negotiated = protocol.legacy_initialize_result("1900-01-01", "oi")
+        assert negotiated["protocolVersion"] == "2025-11-25"
+        kept = protocol.legacy_initialize_result("2024-11-05", "oi")
+        assert kept["protocolVersion"] == "2024-11-05"
+        assert kept["capabilities"] == {"tools": {}}
 
 
 class TestToolsCatalog:

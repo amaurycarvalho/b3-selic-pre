@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.5.1...v1.6.0) (2026-12-19)
+
+
+### Features
+
+* add evolution cache sampling and MCP compatibility ([#20](https://github.com/amaurycarvalho/b3-selic-pre/issues/20)) ([1e5a9d6](https://github.com/amaurycarvalho/b3-selic-pre/commit/1e5a9d6d05a6f03120ffb081b3e8725f08f453eb))
+
 ## [1.5.1](https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.5.0...v1.5.1) (2026-12-14)
 
 

@@ -9,7 +9,7 @@ Apresenta a curva futura de juros (taxa referencial SELIC) conforme a B3, movime
 ## 📊 Funcionalidades
 
 - Interface gráfica em abas para consultar SELIC Pré, Tesouro Direto, Dólar e Ouro (Câmbio e Reserva), Reservas Internacionais, Monetário (M2), Feriados e Sobre.
-- Curva SELIC Pré da B3 com gráficos de curva, evolução histórica e visão 3D, análise automática em linguagem simples, cópia e exportação.
+- Curva SELIC Pré da B3 com gráficos de curva, evolução histórica com janela (30 dias a Tudo) e amostragem (Semanal, Fibonacci, Quinzenal, Mensal, Aleatório e Mediana) sobre o cache, visão 3D, análise automática em linguagem simples, cópia e exportação.
 - Tesouro Direto com vendas, recompras, cupons, vencimentos, estoque e apetite do mercado por família de título, incluindo gráficos de participação e evolução.
 - Dólar e ouro com histórico de 12 meses, cenário estatístico, base 100, retrações de Fibonacci e sinais de política cambial.
 - Reservas Internacionais do Brasil com série diária do BCB, janelas de 12 meses ou 3 anos, indicadores de tendência e aviso de defasagem.
@@ -139,8 +139,11 @@ Detalhes de protocolo, tools e execução em Docker estão em
 
 A janela principal organiza o conteúdo em abas:
 
-- **SELIC Pré** (aba padrão): curva curta/longa, evolução histórica, visão 3D e
-  análise automática, com cópia de dados/gráfico e exportação.
+- **SELIC Pré** (aba padrão): curva curta/longa, evolução histórica com
+  comboboxes de janela (`30 dias` padrão, `60/90/180/360 dias` ou `Tudo`) e
+  amostragem (`Semanal` padrão, `Fibonacci`, `Quinzenal`, `Mensal`,
+  `Aleatório` ou `Mediana`) sobre o cache local, visão 3D e análise
+  automática, com cópia de dados/gráfico e exportação.
 - **Tesouro Direto**: sub-abas `Visão geral`, `Estoque` e `Apetite do mercado`,
   com gráficos de participação e evolução, toolbar, hover e texto orientativo.
 - **Câmbio e Reserva**: sub-abas `Dólar e Ouro` e `Reservas Internacionais`.
@@ -154,6 +157,11 @@ A janela principal organiza o conteúdo em abas:
   ANBIMA e consulta de dias úteis.
 - **Sobre**: informações do aplicativo, funcionalidades, comandos, servidor MCP
   e acesso ao repositório e logs.
+
+Na evolução da curva, os comboboxes de janela e amostragem apenas
+selecionam curvas já existentes no cache local (leitura somente leitura); a
+carga das cinco datas atuais na B3 permanece inalterada. A cópia de dados e
+a análise lateral continuam usando o histórico completo carregado.
 
 As abas e sub-abas são construídas sob demanda, na primeira exibição. Na
 primeira abertura, apenas o cache local é lido; use `Atualizar` para buscar

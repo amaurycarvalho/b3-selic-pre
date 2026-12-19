@@ -159,6 +159,11 @@ A busca de evolução consulta 5 datas (hoje, 7, 14, 21 e 28 dias atrás) em par
 (5 workers). Falhas de comunicação por data são isoladas e a data fica sem registros,
 sem interromper as demais.
 
+Os controles de janela (`30 dias` a `Tudo`) e amostragem (`Semanal`, `Fibonacci`,
+`Quinzenal`, `Mensal`, `Aleatório` e `Mediana`) da aba SELIC Pré leem apenas datas
+do cache local em modo somente leitura; eles não consultam a B3, não gravam cache
+e não alteram o fluxo de carga acima.
+
 ## Retry e timeouts
 
 - Timeout padrão por requisição: **60 s**.

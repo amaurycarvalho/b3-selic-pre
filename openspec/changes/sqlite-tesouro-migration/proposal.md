@@ -8,9 +8,12 @@ estruturadas, importação incremental e agregações consistentes, preservando 
 CSVs originais e os mecanismos de aquisição. É o primeiro domínio escolhido por
 oferecer o maior ganho analítico.
 
-Proposta inicial: specs, design e tasks serão completados após a conclusão e
-aprovação da change `sqlite-persistence-foundation` (e antes de iniciar a fase
-seguinte).
+A fundação `sqlite-persistence-foundation` já foi concluída e arquivada. O
+profiling read-only dos caches reais validou volumes, escalas, nulos e
+identidades: a PU usa até 6 casas decimais, quantidade/valor/valor de estoque
+usam 2 casas, vendas e recompras já superam 100 mil linhas por recurso e o BTD
+traz ruído de ponto flutuante no `valor_estoque` que exige normalização
+explícita para centavos antes da persistência.
 
 ## What Changes
 
@@ -55,6 +58,9 @@ seguinte).
   substituição.
 - `tesouro-resgates`: recompra, cupom e vencimento persistidos e consultados via
   repositório.
+- `tesouro-analise-gui`: carregamento lazy das sub-abas, troca de janela e
+  preparação após atualização passam a consultar o repositório SQL em vez dos
+  snapshots JSON derivados, mantendo estados, janelas e status.
 
 ## Impact
 

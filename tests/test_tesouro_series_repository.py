@@ -282,3 +282,123 @@ def test_repository_overlay_uses_ckan_for_coincident_month(tmp_path):
         and point.metric == METRICA_ESTOQUE_PCT
     }
     assert november == {"Tesouro Selic 2029": Decimal("120")}
+
+
+class _SpyRepo:
+    """Wrap a real repository recording read calls."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.calls = []
+
+    def metadata_all(self):
+        return self.inner.metadata_all()
+
+    def _record(self, name, **kwargs):
+        self.calls.append((name, kwargs))
+        return getattr(self.inner, name)(**kwargs)
+
+    def read_sales(self, **kwargs):
+        return self._record("read_sales", **kwargs)
+
+    def read_resgates(self, **kwargs):
+        return self._record("read_resgates", **kwargs)
+
+    def read_redemptions(self, **kwargs):
+        return self._record("read_redemptions", **kwargs)
+
+    def read_inventory_ckan(self, **kwargs):
+        return self._record("read_inventory_ckan", **kwargs)
+
+    def read_inventory_btd(self, **kwargs):
+        return self._record("read_inventory_btd", **kwargs)
+
+
+def _meta_with_date(key, last_data_date):
+    return SourceMetadata(
+        source_key=key,
+        import_sha256=f"h-{key}",
+        last_data_date=last_data_date,
+    )
+
+
+def _seed_dated_repo(tmp_path):
+    repo = SqliteTesouroRepository(Database(tmp_path / "dated.db"))
+    repo.replace_sales(
+        [
+            _sale("Tesouro Selic 2029", "2023-01-03", "99"),
+            _sale("Tesouro Selic 2029", "2026-12-18", "10"),
+        ],
+        _meta_with_date("vendas", "2026-12-18"),
+    )
+    repo.replace_redemptions(
+        [_recompra("Tesouro Selic 2029", "2026-12-17", "5")],
+        _meta_with_date("recompra", "2026-12-17"),
+    )
+    repo.replace_inventory_ckan(
+        [
+            _ckan("Tesouro Selic 2029", "2022-10", "99"),
+            _ckan("Tesouro Selic 2029", "2026-10", "70"),
+        ],
+        _meta_with_date("estoque", "2026-10"),
+    )
+    repo.replace_inventory_btd(
+        [_btd("Tesouro IPCA+ 2035", "2026-10", "30")],
+        _meta_with_date("estoque-btd", "2026-10"),
+    )
+    return repo
+
+
+def test_provider_loads_only_requested_sources_and_caches_snapshots(tmp_path):
+    repo = _SpyRepo(_seed_dated_repo(tmp_path))
+    provider = RepositoryTesouroSeriesProvider(repo)
+
+    stock = provider.load_for(("estoque",))
+    assert set(stock.snapshots) == {"estoque"}
+    assert [name for name, _ in repo.calls] == [
+        "read_inventory_ckan",
+        "read_inventory_btd",
+    ]
+    assert repo.calls[0][1]["inicio"] == "2023-10"
+    assert repo.calls[1][1]["inicio"] == "2023-10"
+
+    repo.calls.clear()
+    demand = provider.load_for(("demanda", "fluxo"))
+    assert set(demand.snapshots) == {"demanda", "fluxo"}
+    names = [name for name, _ in repo.calls]
+    assert names.count("read_sales") == 1
+    assert names.count("read_redemptions") == 1
+    assert repo.calls[0][1]["inicio"] == "2023-12-18"
+
+    repo.calls.clear()
+    again = provider.load_for(("demanda", "fluxo"))
+    assert repo.calls == []
+    assert again.snapshots["demanda"] == demand.snapshots["demanda"]
+    assert again.snapshots["fluxo"] == demand.snapshots["fluxo"]
+
+
+def test_provider_reuses_raw_sales_when_switching_to_apetite(tmp_path):
+    repo = _SpyRepo(_seed_dated_repo(tmp_path))
+    provider = RepositoryTesouroSeriesProvider(repo)
+
+    general = provider.load_for(("estoque", "demanda"))
+    assert set(general.snapshots) == {"estoque", "demanda"}
+    assert [name for name, _ in repo.calls].count("read_sales") == 1
+
+    repo.calls.clear()
+    apetite = provider.load_for(("demanda", "fluxo"))
+    assert set(apetite.snapshots) == {"demanda", "fluxo"}
+    assert [name for name, _ in repo.calls] == ["read_redemptions"]
+    assert apetite.snapshots["demanda"] == general.snapshots["demanda"]
+
+    repo.calls.clear()
+    repo.inner.replace_sales(
+        [_sale("Tesouro Selic 2029", "2026-12-19", "20")],
+        SourceMetadata(
+            source_key="vendas",
+            import_sha256="novo",
+            last_data_date="2026-12-19",
+        ),
+    )
+    provider.load_for(("demanda",))
+    assert [name for name, _ in repo.calls] == ["read_sales"]

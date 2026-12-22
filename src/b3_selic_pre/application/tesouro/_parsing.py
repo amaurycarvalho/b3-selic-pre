@@ -7,6 +7,7 @@ import io
 import logging
 import unicodedata
 from datetime import date
+from functools import lru_cache
 
 from b3_selic_pre.application.tesouro._decimal import (
     parse_decimal as _parse_decimal,
@@ -35,6 +36,7 @@ _TIPO_TITULO = "Tipo Titulo"
 _VENCIMENTO = "Vencimento do Titulo"
 
 
+@lru_cache(maxsize=1024)
 def normalizar_texto(value: str) -> str:
     """Remove caixa e acentos para comparações e mapeamento de colunas."""
     decomposed = unicodedata.normalize("NFKD", value)

@@ -34,6 +34,21 @@ from b3_selic_pre.infrastructure.persistence.repositories.tesouro_repository_row
 )
 
 
+def _redemption_order(
+    item: ResgateTesouroDireto,
+) -> tuple[object, ...]:
+    """Return the deterministic ordering key for redemptions."""
+    return (
+        -int(item.data_resgate.replace("-", "")),
+        item.tipo_resgate,
+        item.tipo_titulo,
+        item.vencimento,
+        item.pu if item.pu is not None else 0,
+        item.quantidade,
+        item.valor,
+    )
+
+
 class TesouroQueryMixin:
     """Read-only metadata, queries and availability checks."""
 
@@ -267,20 +282,7 @@ class TesouroQueryMixin:
                 records.extend(
                     self._decode_resgates(rows, key, titulo)
                 )
-        ordered = sorted(
-            records,
-            key=lambda item: (
-                item.tipo_resgate,
-                item.tipo_titulo,
-                item.vencimento,
-                item.pu if item.pu is not None else 0,
-                item.quantidade,
-                item.valor,
-            ),
-        )
-        return sorted(
-            ordered, key=lambda item: item.data_resgate, reverse=True
-        )
+        return sorted(records, key=_redemption_order)
 
     def read_redemptions(
         self: TesouroQueryMixin,

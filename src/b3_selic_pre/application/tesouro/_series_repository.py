@@ -5,10 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from b3_selic_pre.application.tesouro._estoque_overlay import merge_estoque
-from b3_selic_pre.application.tesouro._series_batch import (
-    build_series_snapshots,
-)
 from b3_selic_pre.application.tesouro._series_cached import (
     CachedTesouroSeriesProvider,
 )
@@ -16,6 +12,20 @@ from b3_selic_pre.application.tesouro._series_contract import (
     SeriesKey,
     SeriesPoint,
     SeriesProvider,
+)
+from b3_selic_pre.application.tesouro._series_repository_sources import (
+    ALL_SERIES,
+    SOURCE_DEPENDENCIES,
+    SalesWindowCache,
+    build_snapshot,
+    extracted_from,
+    inventory_start,
+    metadata_rows,
+    read_inventory_window,
+    read_redemptions_window,
+    redemptions_start,
+    snapshot_signature,
+    source_maps,
 )
 from b3_selic_pre.application.tesouro._series_snapshot import (
     SeriesSourceSnapshot,
@@ -63,6 +73,13 @@ class RepositorySeriesData:
         return any(name in self.snapshots for name in names)
 
 
+def _points(
+    snapshots: dict[str, SeriesSourceSnapshot], name: str
+) -> tuple[SeriesPoint, ...]:
+    snapshot = snapshots.get(name)
+    return snapshot.points if snapshot is not None else ()
+
+
 class RepositoryTesouroSeriesProvider:
     """Produces normalised series from repository queries only."""
 
@@ -71,33 +88,114 @@ class RepositoryTesouroSeriesProvider:
     ) -> None:
         """Store the Tesouro repository port."""
         self._repository: object = repository
-        self._data: RepositorySeriesData | None = None
-        self._signature: tuple[object, ...] | None = None
+        self._snapshots: dict[str, SeriesSourceSnapshot] = {}
+        self._signatures: dict[str, tuple[tuple[str, object], ...]] = {}
+        self._extracted_at: str | None = None
+        self._sales_cache = SalesWindowCache()
 
-    def load(self: RepositoryTesouroSeriesProvider) -> RepositorySeriesData:
-        """Load normalised records and rebuild when origins change."""
-        rows = _metadata_rows(self._repository)
-        signature = _signature(rows)
-        if self._data is not None and self._signature == signature:
-            return self._data
-        repo = self._repository
-        vendas = list(repo.read_sales())  # type: ignore[attr-defined]
-        resgates = list(repo.read_resgates())  # type: ignore[attr-defined]
-        ckan = list(repo.read_inventory_ckan())  # type: ignore[attr-defined]
-        btd = list(repo.read_inventory_btd())  # type: ignore[attr-defined]
-        snapshots = build_series_snapshots(
-            vendas, resgates, merge_estoque(ckan, btd)
+    def _stale(
+        self: RepositoryTesouroSeriesProvider,
+        name: str,
+        hashes: dict[str, object],
+    ) -> bool:
+        return self._signatures.get(name) != snapshot_signature(name, hashes)
+
+    def _store(
+        self: RepositoryTesouroSeriesProvider,
+        name: str,
+        snapshot: SeriesSourceSnapshot | None,
+        hashes: dict[str, object],
+    ) -> None:
+        if snapshot is None:
+            self._snapshots.pop(name, None)
+        else:
+            self._snapshots[name] = snapshot
+        self._signatures[name] = snapshot_signature(name, hashes)
+
+    def _build_stale(
+        self: RepositoryTesouroSeriesProvider,
+        stale: list[str],
+        metadata: dict[str, object],
+        hashes: dict[str, object],
+    ) -> None:
+        needs_sales = [
+            name for name in stale if name in ("demanda", "fluxo")
+        ]
+        sales = self._sales_cache.read(
+            self._repository, metadata, hashes, needs_sales
         )
+        redemptions = (
+            read_redemptions_window(
+                self._repository, redemptions_start(metadata)
+            )
+            if "fluxo" in stale
+            else None
+        )
+        inventory = (
+            read_inventory_window(
+                self._repository, inventory_start(metadata)
+            )
+            if "estoque" in stale
+            else None
+        )
+        for name in stale:
+            snapshot = build_snapshot(
+                name, sales, redemptions, inventory
+            )
+            self._store(name, snapshot, hashes)
+
+    def _data(
+        self: RepositoryTesouroSeriesProvider, names: tuple[str, ...]
+    ) -> RepositorySeriesData:
+        snapshots = {
+            name: self._snapshots[name]
+            for name in names
+            if name in self._snapshots
+        }
         provider = CachedTesouroSeriesProvider(
             estoque=_points(snapshots, "estoque"),
             demanda=_points(snapshots, "demanda"),
             fluxo=_points(snapshots, "fluxo"),
         )
-        self._signature = signature
-        self._data = RepositorySeriesData(
-            snapshots, provider, _extracted_from(rows)
+        return RepositorySeriesData(
+            snapshots, provider, self._extracted_at
         )
-        return self._data
+
+    def load_for(
+        self: RepositoryTesouroSeriesProvider, names: Iterable[str]
+    ) -> RepositorySeriesData:
+        """Load only the requested snapshots, reusing cached ones."""
+        requested = set(names)
+        selected = tuple(
+            name for name in ALL_SERIES if name in requested
+        )
+        rows = metadata_rows(self._repository)
+        hashes, metadata = source_maps(rows)
+        self._extracted_at = extracted_from(rows)
+        stale = [name for name in selected if self._stale(name, hashes)]
+        if stale:
+            self._build_stale(stale, metadata, hashes)
+        return self._data(selected)
+
+    def load(
+        self: RepositoryTesouroSeriesProvider,
+    ) -> RepositorySeriesData:
+        """Load normalised records and rebuild when origins change."""
+        return self.load_for(ALL_SERIES)
+
+    def available(
+        self: RepositoryTesouroSeriesProvider, names: Iterable[str]
+    ) -> bool:
+        """Return whether every requested series has a source in storage."""
+        rows = metadata_rows(self._repository)
+        _hashes, metadata = source_maps(rows)
+        for name in names:
+            dependencies = SOURCE_DEPENDENCIES.get(name)
+            if dependencies is None:
+                continue
+            if not any(key in metadata for key in dependencies):
+                return False
+        return True
 
     @property
     def provider(self: RepositoryTesouroSeriesProvider) -> SeriesProvider:
@@ -119,43 +217,6 @@ class RepositoryTesouroSeriesProvider:
     ) -> dict[str, SeriesSourceSnapshot]:
         """Return the built snapshots keyed by series name."""
         return dict(self.load().snapshots)
-
-
-def _points(
-    snapshots: dict[str, SeriesSourceSnapshot], name: str
-) -> tuple[SeriesPoint, ...]:
-    snapshot = snapshots.get(name)
-    return snapshot.points if snapshot is not None else ()
-
-
-def _metadata_rows(repository: object) -> list[object]:
-    metadata_all = getattr(repository, "metadata_all", None)
-    if not callable(metadata_all):
-        return []
-    return list(metadata_all())
-
-
-def _signature(rows: list[object]) -> tuple[object, ...] | None:
-    if not rows:
-        return None
-    return tuple(
-        (
-            getattr(row, "source_key", None),
-            getattr(row, "import_sha256", None),
-        )
-        for row in rows
-    )
-
-
-def _extracted_from(rows: list[object]) -> str | None:
-    stamps: list[str] = []
-    for metadata in rows:
-        for name in ("checked_at", "downloaded_at", "imported_at"):
-            value = getattr(metadata, name, None)
-            if isinstance(value, str) and value:
-                stamps.append(value)
-                break
-    return max(stamps) if stamps else None
 
 
 class _ProviderView:

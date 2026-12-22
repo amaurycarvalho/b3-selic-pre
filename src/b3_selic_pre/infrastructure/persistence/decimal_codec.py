@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Context, Decimal, InvalidOperation, localcontext
 
 from b3_selic_pre.infrastructure.persistence.decimal_scales import (
     FIELD_SCALE_REGISTRY,
@@ -22,6 +22,7 @@ from b3_selic_pre.infrastructure.persistence.decimal_text import (
 
 INT64_MIN = -(2**63)
 INT64_MAX = 2**63 - 1
+_SCALED_CONTEXT = Context(prec=28)
 
 
 def _check_int64(value: int) -> int:
@@ -88,9 +89,7 @@ def from_scaled(value: int | None, scale: int) -> Decimal | None:
 def _scaled_to_decimal(value: int, scale: int) -> Decimal:
     if scale == 0:
         return Decimal(value)
-    sign = "-" if value < 0 else ""
-    digits = str(abs(value)).rjust(scale + 1, "0")
-    return Decimal(f"{sign}{digits[:-scale]}.{digits[-scale:]}")
+    return Decimal(value).scaleb(-scale, context=_SCALED_CONTEXT)
 
 
 def to_hybrid(

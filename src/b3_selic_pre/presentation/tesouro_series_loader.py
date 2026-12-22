@@ -114,6 +114,25 @@ def _normalize_source(
     return series_cache, series_provider, repository
 
 
+def _load_provider(
+    series_provider: object, names: tuple[str, ...]
+) -> object:
+    load_for = getattr(series_provider, "load_for", None)
+    if callable(load_for):
+        return load_for(names)
+    return series_provider.load()  # type: ignore[attr-defined]
+
+
+def _provider_available(
+    series_provider: object, names: tuple[str, ...]
+) -> bool:
+    available = getattr(series_provider, "available", None)
+    if callable(available):
+        return bool(available(names))
+    loaded = series_provider.load()  # type: ignore[attr-defined]
+    return all(name in loaded.snapshots for name in names)
+
+
 def _repository_data(
     kind: str,
     series_provider: object | None,
@@ -123,20 +142,18 @@ def _repository_data(
         series_provider = RepositoryTesouroSeriesProvider(repository)
     if series_provider is None:
         return None
-    loaded = series_provider.load()  # type: ignore[attr-defined]
     names = _KIND_SOURCES[kind]
-    if not all(name in loaded.snapshots for name in names):
+    loaded = _load_provider(series_provider, names)
+    if not all(name in loaded.snapshots for name in names):  # type: ignore[attr-defined]
         return None
-    reference = loaded.snapshots.get("estoque") or loaded.snapshots[
-        names[0]
-    ]
-    fluxo = loaded.snapshots.get("fluxo")
+    reference = loaded.snapshots[names[0]]  # type: ignore[attr-defined]
+    fluxo = loaded.snapshots.get("fluxo")  # type: ignore[attr-defined]
     return AnaliseData(
-        provider=loaded.provider,
-        titles=loaded.titles(names),
+        provider=loaded.provider,  # type: ignore[attr-defined]
+        titles=loaded.titles(names),  # type: ignore[attr-defined]
         latest_data_date=reference.latest_data_date,
         source="Cache",
-        extracted_at=loaded.extracted_at,
+        extracted_at=loaded.extracted_at,  # type: ignore[attr-defined]
         fluxo_latest_data_date=(
             fluxo.latest_data_date if fluxo is not None else None
         ),
@@ -189,11 +206,7 @@ def series_available(
     if series_provider is not None or repository is not None:
         if series_provider is None and repository is not None:
             series_provider = RepositoryTesouroSeriesProvider(repository)
-        loaded = series_provider.load()  # type: ignore[attr-defined]
-        return all(
-            name in loaded.snapshots
-            for name in _KIND_SOURCES[kind]
-        )
+        return _provider_available(series_provider, _KIND_SOURCES[kind])
     if series_cache is None:
         return False
     return all(

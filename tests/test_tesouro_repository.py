@@ -292,6 +292,89 @@ def test_repository_resgates_and_inventory_filters_and_isolation(
     assert repo.metadata_all()
 
 
+def test_read_resgates_orders_by_date_desc_then_financial_keys(tmp_path):
+    repo = SqliteTesouroRepository(_db(tmp_path))
+
+    def redemption(tipo, titulo, vencimento, data, pu, qty, valor):
+        return ResgateTesouroDireto(
+            tipo,
+            titulo,
+            vencimento,
+            data,
+            None if pu is None else Decimal(pu),
+            Decimal(qty),
+            Decimal(valor),
+        )
+
+    repo.replace_redemptions(
+        [
+            redemption(
+                "recompra", "Tesouro Selic 2029", "2029-01-02",
+                "2026-10-01", None, "2.00", "20.00",
+            ),
+            redemption(
+                "recompra", "Tesouro Selic 2029", "2029-01-02",
+                "2026-10-01", None, "3.00", "30.00",
+            ),
+            redemption(
+                "recompra", "Tesouro IPCA+ 2035", "2035-05-15",
+                "2026-10-01", None, "1.00", "10.00",
+            ),
+        ],
+        _metadata("recompra"),
+    )
+    repo.replace_coupons(
+        [
+            redemption(
+                "cupom", "Tesouro IPCA+ 2035", "2035-05-15",
+                "2026-10-01", "3000.123456", "1.00", "3000.00",
+            ),
+            redemption(
+                "cupom", "Tesouro IPCA+ 2035", "2035-05-15",
+                "2026-10-02", "3000.123456", "1.00", "3000.00",
+            ),
+        ],
+        _metadata("cupom"),
+    )
+    repo.replace_maturities(
+        [
+            redemption(
+                "vencimento", "Tesouro Selic 2029", "2029-01-02",
+                "2026-10-01", "15000.123456", "1.00", "15000.00",
+            ),
+        ],
+        _metadata("vencimento"),
+    )
+
+    ordered = repo.read_resgates()
+    assert [
+        (
+            item.tipo_resgate,
+            item.tipo_titulo,
+            item.vencimento,
+            item.data_resgate,
+            item.quantidade,
+        )
+        for item in ordered
+    ] == [
+        ("cupom", "Tesouro IPCA+ 2035", "2035-05-15", "2026-10-02", Decimal("1.00")),
+        ("cupom", "Tesouro IPCA+ 2035", "2035-05-15", "2026-10-01", Decimal("1.00")),
+        ("recompra", "Tesouro IPCA+ 2035", "2035-05-15", "2026-10-01", Decimal("1.00")),
+        ("recompra", "Tesouro Selic 2029", "2029-01-02", "2026-10-01", Decimal("2.00")),
+        ("recompra", "Tesouro Selic 2029", "2029-01-02", "2026-10-01", Decimal("3.00")),
+        ("vencimento", "Tesouro Selic 2029", "2029-01-02", "2026-10-01", Decimal("1.00")),
+    ]
+    assert [
+        item.vencimento for item in repo.read_redemptions()
+    ] == ["2035-05-15", "2029-01-02", "2029-01-02"]
+    assert [
+        item.data_resgate
+        for item in repo.read_redemptions(
+            inicio="2026-10-01", fim="2026-10-01"
+        )
+    ] == ["2026-10-01"] * 3
+
+
 def test_repository_rollback_preserves_previous_rows_on_failure(
     tmp_path,
 ):

@@ -254,3 +254,88 @@ def test_stock_series_snapshot_uses_repository_btd_latest(tmp_path):
         )
     ]
     assert build_estoque_snapshot(ckan_only) is not None
+
+
+def test_series_available_uses_metadata_without_reading_rows(tmp_path):
+    from b3_selic_pre.application.tesouro import (
+        RepositoryTesouroSeriesProvider,
+    )
+
+    repo, _importer = _seed(tmp_path)
+
+    class _NoReadRepo:
+        def metadata_all(self):
+            return repo.metadata_all()
+
+        def __getattr__(self, name):
+            if name.startswith("read_"):
+                raise AssertionError(f"leitura pesada inesperada: {name}")
+            return getattr(repo, name)
+
+    provider = RepositoryTesouroSeriesProvider(_NoReadRepo())
+    assert cache_available(
+        NoNetworkClient(),
+        KIND_ESTOQUE,
+        series_provider=provider,
+    )
+    assert series_available(
+        None, KIND_VISAO_GERAL, series_provider=provider
+    )
+
+
+def test_apetite_latest_date_uses_demand_not_stock(tmp_path):
+    from b3_selic_pre.application.tesouro import (
+        RepositoryTesouroSeriesProvider,
+    )
+    from b3_selic_pre.application.tesouro.ports import SourceMetadata
+
+    repo = SqliteTesouroRepository(Database(tmp_path / "dates.db"))
+    repo.replace_sales(
+        [
+            VendaTesouroDireto(
+                "Tesouro Selic 2029",
+                "2029-01-02",
+                "2026-12-18",
+                Decimal("10.00"),
+                Decimal("1.00"),
+                Decimal("100.00"),
+            )
+        ],
+        SourceMetadata(
+            source_key="vendas",
+            import_sha256="v",
+            last_data_date="2026-12-18",
+        ),
+    )
+    repo.replace_inventory_ckan(
+        [
+            EstoqueTesouroDireto(
+                "Tesouro Selic 2029",
+                "2029-01-02",
+                "2026-10",
+                Decimal("10.00"),
+                Decimal("1.00"),
+                Decimal("100.00"),
+            )
+        ],
+        SourceMetadata(
+            source_key="estoque",
+            import_sha256="e",
+            last_data_date="2026-10",
+        ),
+    )
+    provider = RepositoryTesouroSeriesProvider(repo)
+    apetite = series_data(
+        None, KIND_APETITE, series_provider=provider
+    )
+    estoque = series_data(None, KIND_ESTOQUE, series_provider=provider)
+    geral = series_data(
+        None, KIND_VISAO_GERAL, series_provider=provider
+    )
+
+    assert apetite is not None
+    assert apetite.latest_data_date == "2026-12-18"
+    assert estoque is not None
+    assert estoque.latest_data_date == "2026-10"
+    assert geral is not None
+    assert geral.latest_data_date == "2026-10"

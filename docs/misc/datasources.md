@@ -208,23 +208,38 @@ seguem o fluxo de erro da aplicação, sem retry.
 - **Dólar:** BCB SGS 1 é a série oficial de referência; a B3 fornece câmbio
   oficial (`HistoricalExchange`) e futuros DOL (`HistoricalPrice`, normalizados
   de BRL por USD 1.000 para BRL/USD) como fonte complementar. O BCB Focus fornece
-  medianas anuais para o cenário e os sinais de política cambial.
+  medianas anuais para o cenário e os sinais de política cambial; o documento
+  bruto `focus.json` evoluiu para v2 com `Data` (publicação), `Indicador` e as
+  estatísticas (`Mediana`/`Minimo`/`Maximo`), mantendo leitura do v1 e a regra
+  de última linha por ano sem ampliar a consulta HTTP.
 - **Ouro:** o preço XAU/USD vem do contrato futuro `GC=F` do Yahoo Finance e é
   convertido para R$/g usando `XAU/USD × USD/BRL / 31,1034768`. Em falha de rede,
   o adaptador registra aviso e retorna série vazia, permitindo fallback para o
-  último valor válido em cache.
+  último valor válido em cache; na leitura repository-first o ouro é derivado
+  das observações persistidas de XAU/USD e USD/BRL, marcando `cache_defasado`
+  pela idade do dado sem gravar observações derivadas.
 - **Reservas internacionais:** BCB SGS 13621, conceito de liquidez, em US$
   milhões, com janela retida de três anos e indicadores determinísticos de
   direção.
 - **M2:** BCB SGS 27810 como fonte primária e BCB SGS 27842 como fallback,
   armazenados em milhares de reais e apresentados em R$ trilhões. A série é
-  mensal e usa janelas de 6 meses a 10 anos.
+  mensal e usa janelas de 6 meses a 10 anos; as duas fontes são persistidas
+  separadamente e o 27810 prevalece sobre o 27842 na mesma data.
 - **Feriados:** página HTML anual da ANBIMA; o parser extrai feriados nacionais e
   recessos e mantém cache por ano com fallback para o cache anterior.
 - **Mercado, reservas e M2** compartilham o cache bruto por fonte/data em
   `$XDG_CACHE_HOME/b3-selic-pre/market/raw/` e artefatos pré-calculados em
-  `$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/`. Todos os clients usam
-  timeout, retry transitório com backoff e erros de fonte explícitos.
+  `$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/`. O cache bruto permanece
+  como origem de auditoria e reconstrução; as observações normalizadas e as
+  expectativas Focus ficam no SQLite (`b3-selic-pre.db`) e são consultadas
+  repository-first por GUI, CLI e MCP. A reconstrução lazy a partir do cache
+  bruto não acessa a rede nem altera arquivos; o fallback legado é usado apenas
+  quando não há dados persistidos aplicáveis. Os artefatos derivados
+  pré-calculados continuam gravados/consumidos nesta fase. Falha de persistência
+  é `PersistenceError`, distinta de `CommunicationError` e de erro de fonte,
+  preserva o cache bruto e os dados anteriores e é reportada sem rebaixar o
+  resultado da aquisição. Todos os clients usam timeout, retry transitório com
+  backoff e erros de fonte explícitos.
 
 ## Tesouro Transparente (CKAN)
 

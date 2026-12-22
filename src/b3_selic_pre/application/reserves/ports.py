@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from b3_selic_pre.application.market.ports import (
+    FocusExpectationRecord,
+    MarketImportState,
+    MarketObservation,
+    MarketRepository,
+    ReservesRepository,
+)
 
+__all__ = [
+    "FocusExpectationRecord",
+    "MarketImportState",
+    "MarketObservation",
+    "ReservesRepository",
+]
 
-class ReservesRepository(Protocol):
-    """Contrato-base para armazenar séries de reservas internacionais."""
-
-    def read_snapshot(self: ReservesRepository) -> object | None:
-        """Read the persisted reserves snapshot."""
-
-    def write_snapshot(self: ReservesRepository, snapshot: object) -> None:
-        """Persist one reserves snapshot."""
-
-
-__all__ = ["ReservesRepository"]
+# Keep the base protocol importable for documentation/tooling.
+_MARKET_REPOSITORY = MarketRepository

@@ -22,6 +22,18 @@ class FocusExpectation:
     mediana: float
     minimo: float | None = None
     maximo: float | None = None
+    publication_date: str = ""
+    indicator: str = "Câmbio"
+
+    @property
+    def data_publicacao(self: FocusExpectation) -> str:
+        """Alias in Portuguese for the publication date."""
+        return self.publication_date
+
+    @property
+    def indicador(self: FocusExpectation) -> str:
+        """Alias in Portuguese for the indicator."""
+        return self.indicator
 
 
 @dataclass(frozen=True)

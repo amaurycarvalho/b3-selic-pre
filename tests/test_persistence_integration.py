@@ -87,9 +87,13 @@ def test_existing_factories_accept_injected_repository(tmp_path):
 
 def test_existing_factories_keep_working_without_injected_repository(tmp_path):
     assert build_calendar_services(cache_dir=tmp_path / "c").repository is None
-    assert build_market_services(tmp_path / "m").repository is None
-    assert build_reserves_services(tmp_path / "r").repository is None
-    assert build_m2_services(tmp_path / "x").repository is None
+    for services in (
+        build_market_services(tmp_path / "m"),
+        build_reserves_services(tmp_path / "r"),
+        build_m2_services(tmp_path / "x"),
+    ):
+        assert services.repository is not None
+        assert services.repository.__class__.__name__ == "SqliteMarketRepository"
 
 
 def test_base_repository_uses_central_connection_and_transaction(tmp_path):

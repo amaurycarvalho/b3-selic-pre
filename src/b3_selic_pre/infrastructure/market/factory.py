@@ -16,6 +16,18 @@ from b3_selic_pre.infrastructure.market.precompute_cache import (
     MarketPrecomputeCache,
 )
 from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
+from b3_selic_pre.infrastructure.persistence.database import Database
+from b3_selic_pre.infrastructure.persistence.market_bridge import (
+    MarketRepositoryBridge,
+)
+from b3_selic_pre.infrastructure.persistence.market_defaults import (
+    isolated_market_lock,
+    resolve_test_cache_dir,
+    select_market_repository,
+)
+from b3_selic_pre.infrastructure.persistence.market_importer import (
+    MarketImporter,
+)
 
 
 @dataclass
@@ -30,6 +42,8 @@ class MarketServices:
     raw: MarketRawCache
     precompute: MarketPrecomputeCache
     repository: object | None = None
+    importer: MarketImporter | None = None
+    bridge: MarketRepositoryBridge | None = None
 
 
 def build_market_services(
@@ -44,12 +58,26 @@ def build_market_services(
     precompute: MarketPrecomputeCache | None = None,
     calendar: object | None = None,
     repository: object | None = None,
+    database: Database | None = None,
 ) -> MarketServices:
     """Build the market services, allowing fake adapters for tests."""
     market_config = config or MarketConfig()
     raw_cache = raw or MarketRawCache(cache_dir, market_config, calendar)
     precompute_cache = precompute or MarketPrecomputeCache(
         cache_dir, market_config
+    )
+    selected_dir = resolve_test_cache_dir(
+        cache_dir, raw, precompute
+    )
+    repo = select_market_repository(
+        repository, database, selected_dir
+    )
+    importer = MarketImporter(repo, raw=raw_cache)
+    bridge = MarketRepositoryBridge(
+        repo,
+        raw_cache,
+        importer=importer,
+        lock_path=isolated_market_lock(selected_dir),
     )
     return MarketServices(
         config=market_config,
@@ -59,7 +87,9 @@ def build_market_services(
         gold=gold if gold is not None else GoldUsdClient(),
         raw=raw_cache,
         precompute=precompute_cache,
-        repository=repository,
+        repository=repo,
+        importer=importer,
+        bridge=bridge,
     )
 
 

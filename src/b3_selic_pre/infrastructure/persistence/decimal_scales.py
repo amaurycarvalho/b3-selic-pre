@@ -47,6 +47,8 @@ FIELD_SCALE_REGISTRY: dict[str, FieldScale] = {
 
 MARKET_SERIES_SCALES: dict[str, FieldScale] = {
     "usd_brl": FieldScale(4),
+    "dol_front": FieldScale(7),
+    "xau_usd": FieldScale(12),
     "gold_brl_g": FieldScale(4),
     "reserves_usd": FieldScale(2),
     "m2": FieldScale(2),

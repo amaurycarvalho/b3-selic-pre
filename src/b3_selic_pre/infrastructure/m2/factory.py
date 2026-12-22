@@ -16,6 +16,18 @@ from b3_selic_pre.infrastructure.market.precompute_cache import (
     MarketPrecomputeCache,
 )
 from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
+from b3_selic_pre.infrastructure.persistence.database import Database
+from b3_selic_pre.infrastructure.persistence.market_bridge import (
+    MarketRepositoryBridge,
+)
+from b3_selic_pre.infrastructure.persistence.market_defaults import (
+    isolated_market_lock,
+    resolve_test_cache_dir,
+    select_market_repository,
+)
+from b3_selic_pre.infrastructure.persistence.market_importer import (
+    MarketImporter,
+)
 
 M2_NAMESPACE = "m2"
 M2_PRIMARY_SOURCE = "bcb_sgs_27810"
@@ -33,6 +45,8 @@ class M2Services:
     precompute: MarketPrecomputeCache
     calendar: object | None = None
     repository: object | None = None
+    importer: MarketImporter | None = None
+    bridge: MarketRepositoryBridge | None = None
 
 
 def build_m2_services(
@@ -45,12 +59,26 @@ def build_m2_services(
     precompute: MarketPrecomputeCache | None = None,
     calendar: object | None = None,
     repository: object | None = None,
+    database: Database | None = None,
 ) -> M2Services:
     """Build M2 services, allowing fake adapters for tests."""
     m2_config = config or M2Config()
     raw_cache = raw or MarketRawCache(cache_dir, calendar=calendar)
     precompute_cache = precompute or MarketPrecomputeCache(
         cache_dir, namespace=M2_NAMESPACE
+    )
+    selected_dir = resolve_test_cache_dir(
+        cache_dir, raw, precompute
+    )
+    repo = select_market_repository(
+        repository, database, selected_dir
+    )
+    importer = MarketImporter(repo, raw=raw_cache)
+    bridge = MarketRepositoryBridge(
+        repo,
+        raw_cache,
+        importer=importer,
+        lock_path=isolated_market_lock(selected_dir),
     )
     return M2Services(
         config=m2_config,
@@ -73,7 +101,9 @@ def build_m2_services(
         raw=raw_cache,
         precompute=precompute_cache,
         calendar=calendar,
-        repository=repository,
+        repository=repo,
+        importer=importer,
+        bridge=bridge,
     )
 
 

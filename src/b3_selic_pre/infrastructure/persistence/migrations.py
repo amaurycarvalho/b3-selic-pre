@@ -97,11 +97,56 @@ _TESOURO_SCHEMA_STATEMENTS: tuple[str, ...] = (
     "ON treasury_inventory (source, mes)"),
 )
 
+_MARKET_SCHEMA_STATEMENTS: tuple[str, ...] = (
+    ("CREATE TABLE market_series ("
+     "series_id TEXT PRIMARY KEY, "
+     "name TEXT NOT NULL, "
+     "description TEXT, "
+     "unit TEXT NOT NULL, "
+     "primary_source TEXT, "
+     "alternative_source TEXT, "
+     "periodicity TEXT NOT NULL, "
+     "interpretation_rules TEXT, "
+     "method TEXT NOT NULL, "
+     "scale INTEGER NOT NULL CHECK (scale >= 0))"),
+    ("CREATE TABLE market_observations ("
+     "series_id TEXT NOT NULL REFERENCES market_series(series_id), "
+     "reference_date TEXT NOT NULL, "
+     "source_key TEXT NOT NULL, "
+     "value_scaled INTEGER NOT NULL, "
+     "unit TEXT NOT NULL, "
+     "method TEXT NOT NULL, "
+     "fetched_at TEXT NOT NULL, "
+     "imported_at TEXT NOT NULL, "
+     "PRIMARY KEY (series_id, reference_date, source_key))"),
+    ("CREATE TABLE focus_expectations ("
+     "indicator TEXT NOT NULL, "
+     "reference_year INTEGER NOT NULL, "
+     "publication_date TEXT NOT NULL DEFAULT '', "
+     "statistic TEXT NOT NULL, "
+     "source_key TEXT NOT NULL, "
+     "value_text TEXT NOT NULL, "
+     "fetched_at TEXT NOT NULL, "
+     "imported_at TEXT NOT NULL, "
+     "PRIMARY KEY (indicator, reference_year, statistic, source_key, "
+     "publication_date))"),
+    ("CREATE TABLE market_import_state ("
+     "source_key TEXT PRIMARY KEY, "
+     "content_hash TEXT NOT NULL, "
+     "imported_at TEXT NOT NULL, "
+     "last_reference_date TEXT)"),
+)
+
 DEFAULT_MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         1,
         _TESOURO_SCHEMA_STATEMENTS,
         description="Schema normalizado do Tesouro Direto",
+    ),
+    Migration(
+        2,
+        _MARKET_SCHEMA_STATEMENTS,
+        description="Schema normalizado de séries de mercado e Focus",
     ),
 )
 

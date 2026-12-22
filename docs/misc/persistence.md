@@ -2,10 +2,14 @@
 
 Visão geral da persistência local do `b3-selic-pre`. A fundação SQLite
 (conexão, transações, migrações, backup, codec decimal, segurança, limites,
-diagnóstico e fábrica) suporta o domínio Tesouro Direto normalizado, importado
-do cache bruto e consultado por repositório. Os CSVs/JSON de aquisição
-continuam no cache em arquivo; os snapshots JSON analíticos legados não são
-mais gravados pelo caminho padrão.
+diagnóstico e fábrica) suporta o domínio Tesouro Direto normalizado, o catálogo
+uniforme de séries de mercado (`market_series`), as observações exatas
+(`market_observations`), as expectativas Focus (`focus_expectations`) e o estado
+de importação incremental (`market_import_state`), importados do cache bruto e
+consultados por repositório. Os CSVs/JSON de aquisição continuam no cache em
+arquivo; os snapshots JSON analíticos legados do Tesouro não são mais gravados
+pelo caminho padrão e os artefatos pré-calculados de mercado permanecem nesta
+fase.
 
 ## Estrutura de diretórios
 
@@ -38,9 +42,11 @@ Diretórios relacionados:
 - **SQLite**: dados normalizados do Tesouro Direto (`source_metadata`,
   `treasury_products`, `treasury_sales`, `treasury_redemptions`,
   `treasury_coupons`, `treasury_maturities`, `treasury_inventory`) e séries
-  analíticas derivadas por consulta. O schema é versionado por `PRAGMA
-  user_version` e a migração 1 é aditiva; o banco é criado de forma lazy na
-  primeira operação que precisar de persistência.
+  analíticas derivadas por consulta; séries de mercado (`market_series`,
+  `market_observations`), expectativas Focus (`focus_expectations`) e estado
+  incremental (`market_import_state`). O schema é versionado por `PRAGMA
+  user_version`; as migrações 1 e 2 são aditivas e o banco é criado de forma
+  lazy na primeira operação que precisar de persistência.
 - **Arquivos**: os CSV/JSON de aquisição do Tesouro (CKAN e BTD normalizado)
   permanecem fora do banco em `$XDG_CACHE_HOME/b3-selic-pre/tesouro/`, assim
   como settings em `~/.config/b3-selic-pre/settings.json` e logs. Nenhum
@@ -147,8 +153,9 @@ por chamada explícita a `quantize_explicit(value, scale, rounding=...)`.
 Em SQL, filtre/ordene/agrupe sobre o `INTEGER` escalado e evite `AVG()` (que
 retorna `REAL`): use `SUM` inteiro e divisão `Decimal` no Python.
 
-Registro de escalas por campo (`FIELD_SCALE_REGISTRY`) e por série para a futura
-`market_series` (`MARKET_SERIES_SCALES`):
+Registro de escalas por campo (`FIELD_SCALE_REGISTRY`) e por série de mercado
+(`MARKET_SERIES_SCALES`, alinhado ao catálogo `MERCADO` em
+`application/market/catalog.py`):
 
 | Campo/série | Escala (casas decimais) |
 | --- | --- |
@@ -164,7 +171,9 @@ Registro de escalas por campo (`FIELD_SCALE_REGISTRY`) e por série para a futur
 | `tesouro.estoque_btd.valor_estoque` | 2 |
 | `b3_selic_rates.rate` | 2 (híbrido escalado + original) |
 | `market_series` / `usd_brl` | 4 |
-| `market_series` / `gold_brl_g` | 4 |
+| `market_series` / `dol_front` | 7 |
+| `market_series` / `xau_usd` | 12 |
+| `market_series` / `gold_brl_g` | 4 (somente metadado de catálogo) |
 | `market_series` / `reserves_usd` | 2 |
 | `market_series` / `m2` | 2 |
 
@@ -174,6 +183,23 @@ até 6 casas e quantidade/valor/valor de estoque com 2 casas. O valor de estoque
 do BTD é normalizado explicitamente para centavos com `quantize_explicit` e
 `ROUND_HALF_UP` antes da persistência, removendo o ruído de ponto flutuante do
 XLSX sem arredondamento implícito no codec.
+
+### Profiling das séries de mercado (read-only, 2026-12-22)
+
+| Fonte/série | Origem analisada | Pontos/intervalo | Casas observadas | Escala e justificativa |
+| --- | --- | --- | --- | --- |
+| `usd_brl` | `bcb_sgs_1` no cache local | 310 (2025-09-25..2026-12-21) | até 4 (4,8973..5,9708) | 4 casas |
+| `dol_front` | sem cache local; fixtures B3/DOL (`5420` -> `5,42`) | contrato B3 dividido por 1000 | 2 nas fixtures; até 7 pela fórmula | 7 casas previstas para preço da B3 com 4 casas / 1000 |
+| `xau_usd` | `yahoo_gc_f` no cache local | 541 (2024-10-30..2026-12-22) | até 12 (ruído float32, ex.: 2800.800048828125) | 12 casas preserva o literal JSON |
+| `gold_brl_g` | `ouro_derivado` legado no cache local | 314 (2025-09-25..2026-12-22) | até 13 | apenas metadado de catálogo; derivado na leitura e não persistido |
+| `reserves_usd` | `bcb_sgs_13621` snapshot local | 754 (2023-12-18..2026-12-17) | 1 | 2 casas |
+| `m2` | snapshots `bcb_sgs_27810`/`27842` locais | 143/142 (2014-12..2026-10/09) | 1 | 2 casas; ambas as fontes preservadas |
+
+Valores acima da escala são rejeitados pelo codec; a importação lê o JSON com
+`parse_float=Decimal` para não passar por `float`. Valores vindos de adaptadores
+em memória (`MarketQuote.valor: float`) cruzam a persistência por
+`Decimal(str(valor))` com validação de escala, mantendo os cálculos existentes
+em `float`.
 
 ## Schema normalizado do Tesouro Direto
 
@@ -224,6 +250,96 @@ demanda/fluxo, recompra afeta fluxo e estoque/BTD afetam estoque. O caminho
 padrão da GUI/CLI não grava novos snapshots JSON analíticos; os snapshots
 legados permanecem apenas como referência de contrato e testes de equivalência.
 
+## Catálogo de séries e fontes de mercado
+
+O catálogo puro em `src/b3_selic_pre/application/market/catalog.py` é a única
+fonte de verdade para identificadores lógicos, nomes, unidades, periodicidade,
+fontes primária/alternativa, regras de interpretação, método e escala; não tem
+I/O, SQL nem `sqlite3`. O repositório faz upsert idempotente das linhas em
+`market_series` ao garantir o schema e valida série/fonte/escala antes de gravar.
+Adicionar uma série futura exige atualizar o catálogo, sem nova migração
+(migração contém apenas DDL).
+
+| Série lógica | Unidade | Periodicidade | Fonte primária | Fonte alternativa | Método | Escala |
+| --- | --- | --- | --- | --- | --- | --- |
+| `usd_brl` | `BRL/USD` | diária | `bcb_sgs_1` | `b3_bdi` | oficial | 4 |
+| `dol_front` | `BRL/USD` | diária | `dol_front` | — | oficial | 7 |
+| `xau_usd` | `USD/oz` | diária | `yahoo_gc_f` | — | oficial | 12 |
+| `gold_brl_g` | `BRL/g` | diária | `yahoo_gc_f` (entrada) | `bcb_sgs_1` | derivado | 4 |
+| `reserves_usd` | `USD_milhoes` | diária | `bcb_sgs_13621` | — | oficial | 2 |
+| `m2` | `BRL_mil` | mensal | `bcb_sgs_27810` | `bcb_sgs_27842` | oficial | 2 |
+
+Fontes de observações: `bcb_sgs_1`, `b3_bdi`, `dol_front`, `yahoo_gc_f`,
+`bcb_sgs_13621`, `bcb_sgs_27810` e `bcb_sgs_27842`; a fonte `bcb_focus` é
+tratada separadamente em `focus_expectations`. `ouro_derivado` é legado e não é
+persistido (o ouro em R$/g é derivado na leitura). Séries ou fontes desconhecidas
+são rejeitadas com erro explícito.
+
+## Schema de mercado e Focus (migration 2)
+
+A migration 2 em `DEFAULT_MIGRATIONS` é aditiva e cria:
+
+- `market_series(series_id PRIMARY KEY, name, description, unit,
+  primary_source, alternative_source, periodicity, interpretation_rules,
+  method, scale CHECK (scale >= 0))`.
+- `market_observations(series_id REFERENCES market_series(series_id),
+  reference_date, source_key, value_scaled INTEGER, unit, method, fetched_at,
+  imported_at, PRIMARY KEY (series_id, reference_date, source_key))`. A chave
+  preserva todas as fontes da mesma data, permite revisão por upsert do valor e
+  `fetched_at`, e atende consultas por série e intervalo de datas sem índice
+  especulativo. Ausência de fonte não vira zero.
+- `focus_expectations(indicator, reference_year, publication_date DEFAULT '',
+  statistic, source_key, value_text, fetched_at, imported_at, PRIMARY KEY
+  (indicator, reference_year, statistic, source_key, publication_date))`.
+  `publication_date = ''` é a sentinela de publicação desconhecida para
+  documentos legados; a data de publicação não é inferida de `cached_at`. O
+  valor é texto decimal canônico de precisão variável; estatísticas são
+  `mediana`, `minimo` e `maximo`. A consulta escolhe a publicação mais recente
+  por ano/estatística e preserva o histórico importado.
+- `market_import_state(source_key PRIMARY KEY, content_hash, imported_at,
+  last_reference_date)`.
+
+`value_scaled` é convertido pelo codec central com a escala da série do
+catálogo, rejeitando não finitos, excesso de escala e overflow int64 sem
+arredondamento. `gold_brl_g` não recebe observações: o ouro em R$/g é derivado
+na leitura de `xau_usd` e `usd_brl`, mantendo `metodo = derivado` e as fontes de
+entrada; `cache_defasado` também é calculado na leitura pela idade do último
+valor válido e nunca é gravado como observação.
+
+## Importação incremental e reconstrução do cache bruto
+
+`MarketImporter` em `infrastructure/persistence` importa, sem rede e sem
+escrever no cache, os JSONs por data (`bcb_sgs_1`, `b3_bdi`, `dol_front`,
+`yahoo_gc_f`), os snapshots (`bcb_sgs_13621`, `bcb_sgs_27810`,
+`bcb_sgs_27842`) e o documento Focus v1/v2. A leitura usa
+`json.loads(..., parse_float=Decimal)`; entrada malformada é rejeitada antes da
+transação e arquivos brutos permanecem intactos. O hash consolidado por fonte é
+comparado com `market_import_state.content_hash`; fonte inalterada não é
+reimportada, conteúdo alterado faz upsert incremental e observações históricas
+nunca são apagadas nesta fase. As retenções atuais do cache bruto (3 anos para
+mercado/reservas, 12 anos para M2) e os artefatos pré-calculados continuam como
+antes.
+
+`MarketRepositoryBridge` (`infrastructure/persistence/market_bridge.py`) é a
+ponte repository-first: reconstrução lazy a partir do cache bruto quando o
+repositório está vazio/desatualizado, sem rede e sem modificar o cache, com
+fallback para leitura legada quando não há dados persistidos aplicáveis (por
+exemplo `ouro_derivado` legado sem XAU/USD persistido). O fluxo de leitura de
+câmbio/ouro, reservas e M2 consulta o repositório: câmbio usa BCB SGS 1 na
+janela senão B3; DOL é lido de `dol_front`; ouro é derivado de XAU/USD e USD/BRL
+persistidos; reservas usam `bcb_sgs_13621`; M2 preserva 27810 e 27842 com 27810
+prevalecendo na série efetiva. Focus é lido de `focus_expectations` com a
+publicação mais recente por ano/estatística.
+
+O caminho de escrita do refresh (mercado, reservas e M2) grava primeiro o cache
+bruto validado e depois importa no repositório em transações curtas sob
+`ActionLock` (`BEGIN IMMEDIATE`), mantendo o pré-cálculo e os artefatos
+derivados como estão. Falha de persistência é `PersistenceError` (distinta de
+`CommunicationError` e de erro de fonte), reverte a transação, preserva os dados
+anteriores e o cache bruto, não rebaixa o resultado da aquisição e é reportada
+pelo resultado do refresh (`erros_persistencia`/`erro_persistencia`) e em log.
+Leitores usam WAL e enxergam dados consistentes; escritores são serializados.
+
 ## Limites e segurança
 
 Toda conexão desliga o carregamento de extensões
@@ -251,7 +367,8 @@ há entrada em GUI, CLI, MCP ou configuração que permita executar SQL arbitrá
 Guardas estáticas em `tests/test_architecture.py` proíbem `sqlite3` em
 `application`, `sqlite3.connect` fora de `persistence/database.py`,
 `enable_load_extension(True)` e SQL dinâmico na persistência fora da allowlist
-de migrações.
+de migrações (que cobre a migration 2 de mercado); nenhuma superfície de SQL
+arbitrário é exposta em GUI, CLI, MCP ou configuração.
 
 Validação de entradas externas antes da persistência:
 
@@ -290,9 +407,13 @@ o banco de produção).
 Serviços de aplicação acessam dados persistidos por contratos `Protocol` em
 `src/b3_selic_pre/application/<domínio>/ports.py` (`TesouroRepository`,
 `MarketRepository`, `ReservesRepository`, `M2Repository` e o já existente
-`HolidayRepository`). Implementações pertencem a
-`infrastructure/persistence/repositories/`; nenhum SQL vive em
-`application`/`domain`.
+`HolidayRepository`). As portas de mercado expõem DTOs de observação, estado de
+importação e expectativa Focus, com catálogo, leitura por série/fonte/janela/data,
+gravação/importação e leitura/gravação de Focus, sem SQL nem `sqlite3`.
+`SqliteMarketRepository` (`infrastructure/persistence/repositories/
+market_repository.py`) implementa todas com SQL estático e parametrizado.
+Implementações pertencem a `infrastructure/persistence/repositories/`; nenhum
+SQL vive em `application`/`domain`.
 
 `PersistenceFactory` em `infrastructure/persistence/factory.py` fornece:
 
@@ -301,13 +422,16 @@ Serviços de aplicação acessam dados persistidos por contratos `Protocol` em
   `register_repository(name, repo)` e `repository(name)`;
 - `migrations=...` opcional para compor a inicialização em testes.
 
-As fábricas existentes (`build_calendar_services`, `build_market_services`,
-`build_reserves_services`, `build_m2_services`) continuam funcionando sem
-argumentos extras e aceitam `repository=...` para injeção pelas fases futuras.
-`build_tesouro_services` monta repositório, clientes CKAN/BTD, importador,
-provider de séries e pré-cálculo do Tesouro, aceitando `repository=...`,
-`database=...` e adaptadores injetados. O MCP continua recebendo serviços já
-montados pelos composition roots, agora incluindo o repositório do Tesouro.
+As fábricas (`build_calendar_services`, `build_market_services`,
+`build_reserves_services`, `build_m2_services`) continuam aceitando
+`repository=...` e `database=...` para injeção em testes; as fábricas de
+mercado, reservas e M2 montam por padrão um `SqliteMarketRepository` lazy
+(banco sem inicializar até o uso) e a ponte repository-first, preservando os
+composition roots da GUI, CLI e MCP. `build_tesouro_services` monta repositório,
+clientes CKAN/BTD, importador, provider de séries e pré-cálculo do Tesouro,
+aceitando `repository=...`, `database=...` e adaptadores injetados. O MCP
+continua recebendo serviços já montados pelos composition roots, agora incluindo
+os repositórios do Tesouro e de mercado.
 
 ## Fora de escopo e limitações
 

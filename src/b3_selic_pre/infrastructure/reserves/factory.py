@@ -10,6 +10,18 @@ from b3_selic_pre.infrastructure.market.precompute_cache import (
     MarketPrecomputeCache,
 )
 from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
+from b3_selic_pre.infrastructure.persistence.database import Database
+from b3_selic_pre.infrastructure.persistence.market_bridge import (
+    MarketRepositoryBridge,
+)
+from b3_selic_pre.infrastructure.persistence.market_defaults import (
+    isolated_market_lock,
+    resolve_test_cache_dir,
+    select_market_repository,
+)
+from b3_selic_pre.infrastructure.persistence.market_importer import (
+    MarketImporter,
+)
 from b3_selic_pre.infrastructure.reserves.adapter import BcbReservesClient
 
 RESERVES_NAMESPACE = "reservas"
@@ -25,6 +37,8 @@ class ReservesServices:
     precompute: MarketPrecomputeCache
     calendar: object | None = None
     repository: object | None = None
+    importer: MarketImporter | None = None
+    bridge: MarketRepositoryBridge | None = None
 
 
 def build_reserves_services(
@@ -36,6 +50,7 @@ def build_reserves_services(
     precompute: MarketPrecomputeCache | None = None,
     calendar: object | None = None,
     repository: object | None = None,
+    database: Database | None = None,
 ) -> ReservesServices:
     """Build reserves services, allowing fake adapters for tests."""
     reserves_config = config or ReservesConfig()
@@ -43,13 +58,28 @@ def build_reserves_services(
     precompute_cache = precompute or MarketPrecomputeCache(
         cache_dir, namespace=RESERVES_NAMESPACE
     )
+    selected_dir = resolve_test_cache_dir(
+        cache_dir, raw, precompute
+    )
+    repo = select_market_repository(
+        repository, database, selected_dir
+    )
+    importer = MarketImporter(repo, raw=raw_cache)
+    bridge = MarketRepositoryBridge(
+        repo,
+        raw_cache,
+        importer=importer,
+        lock_path=isolated_market_lock(selected_dir),
+    )
     return ReservesServices(
         config=reserves_config,
         source=source if source is not None else BcbReservesClient(),
         raw=raw_cache,
         precompute=precompute_cache,
         calendar=calendar,
-        repository=repository,
+        repository=repo,
+        importer=importer,
+        bridge=bridge,
     )
 
 

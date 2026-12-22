@@ -13,10 +13,20 @@ from b3_selic_pre.infrastructure.persistence.factory import (
     PersistenceFactory,
     build_persistence_factory,
 )
+from b3_selic_pre.infrastructure.persistence.market_bridge import (
+    MarketBridge,
+    MarketRepositoryBridge,
+)
+from b3_selic_pre.infrastructure.persistence.market_importer import (
+    MarketImporter,
+)
 from b3_selic_pre.infrastructure.persistence.migrations import (
     DEFAULT_MIGRATIONS,
     Migration,
     apply_migrations,
+)
+from b3_selic_pre.infrastructure.persistence.repositories import (
+    SqliteMarketRepository,
 )
 from b3_selic_pre.infrastructure.persistence.transaction import (
     transaction,
@@ -26,8 +36,12 @@ from b3_selic_pre.infrastructure.persistence.transaction import (
 __all__ = [
     "DEFAULT_MIGRATIONS",
     "Database",
+    "MarketBridge",
+    "MarketImporter",
+    "MarketRepositoryBridge",
     "Migration",
     "PersistenceFactory",
+    "SqliteMarketRepository",
     "apply_migrations",
     "build_diagnostics",
     "build_persistence_factory",

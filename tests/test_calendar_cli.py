@@ -11,8 +11,19 @@ from pathlib import Path
 from b3_selic_pre.application.calendar.ports import YearHolidays
 from b3_selic_pre.application.calendar.service import CalendarService
 from b3_selic_pre.domain.calendar import Holiday
-from b3_selic_pre.infrastructure.calendar.cache import HolidayCache
+from b3_selic_pre.infrastructure.persistence.database import Database
+from b3_selic_pre.infrastructure.persistence.repositories.calendar_repository import (
+    SqliteHolidayRepository,
+)
 from b3_selic_pre.presentation.cli_feriados import feriados
+
+
+def _cache(tmp_path):
+    return SqliteHolidayRepository(
+        Database(tmp_path / "calendar.db"),
+        legacy_dir=tmp_path / "holidays",
+        lock_path=tmp_path / "calendar.lock",
+    )
 
 
 class FakeSource:
@@ -46,6 +57,7 @@ def _holidays():
     return (
         Holiday(date(2026, 1, 1), "Confraternizacao Universal"),
         Holiday(date(2026, 4, 3), "Sexta-feira Santa"),
+        Holiday(date(2026, 12, 24), "Vespera de Natal", "B3"),
     )
 
 
@@ -57,7 +69,7 @@ def _run(args, cache, service):
 
 
 def test_listing_reads_cache(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = CalendarService(FakeSource(_holidays()), cache)
     service.ensure_year(2026)
 
@@ -66,10 +78,11 @@ def test_listing_reads_cache(tmp_path):
     assert code == 0
     assert "DATA;DIA_SEMANA;NOME;ORIGEM" in output
     assert "2026-04-03;sex;Sexta-feira Santa;ANBIMA" in output
+    assert "2026-12-24;qui;Vespera de Natal;B3" in output
 
 
 def test_listing_json(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = CalendarService(FakeSource(_holidays()), cache)
     service.ensure_year(2026)
 
@@ -81,7 +94,7 @@ def test_listing_json(tmp_path):
 
 
 def test_query_holiday(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = CalendarService(FakeSource(_holidays()), cache)
     service.ensure_year(2026)
 
@@ -93,7 +106,7 @@ def test_query_holiday(tmp_path):
 
 
 def test_query_business_day(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = CalendarService(FakeSource(_holidays()), cache)
     service.ensure_year(2026)
 
@@ -104,7 +117,7 @@ def test_query_business_day(tmp_path):
 
 
 def test_export_to_file(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = CalendarService(FakeSource(_holidays()), cache)
     service.ensure_year(2026)
     target = tmp_path / "feriados.csv"
@@ -117,7 +130,7 @@ def test_export_to_file(tmp_path):
 
 
 def test_export_to_directory(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = CalendarService(FakeSource(_holidays()), cache)
     service.ensure_year(2026)
     target = tmp_path / "saida"
@@ -131,7 +144,7 @@ def test_export_to_directory(tmp_path):
 
 
 def test_year_without_cache_returns_one(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = CalendarService(FakeSource(_holidays()), cache)
 
     code, output = _run(_args(), cache, service)
@@ -141,7 +154,7 @@ def test_year_without_cache_returns_one(tmp_path):
 
 
 def test_update_before_listing(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     source = FakeSource(_holidays())
     service = CalendarService(source, cache)
 
@@ -153,7 +166,7 @@ def test_update_before_listing(tmp_path):
 
 
 def test_ano_and_data_are_mutually_exclusive(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = CalendarService(FakeSource(_holidays()), cache)
 
     code, _ = _run(_args(data="2026-04-03"), cache, service)
@@ -162,7 +175,7 @@ def test_ano_and_data_are_mutually_exclusive(tmp_path):
 
 
 def test_invalid_data_is_rejected(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = CalendarService(FakeSource(_holidays()), cache)
 
     code, _ = _run(_args(ano=None, data="03/04/2026"), cache, service)
@@ -171,7 +184,7 @@ def test_invalid_data_is_rejected(tmp_path):
 
 
 def test_default_year_is_current(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     source = FakeSource(_holidays())
     service = CalendarService(source, cache)
 
@@ -182,7 +195,7 @@ def test_default_year_is_current(tmp_path):
 
 
 def test_missing_year_hint_is_written_to_stderr(tmp_path, capsys):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = CalendarService(FakeSource(_holidays()), cache)
 
     with redirect_stdout(io.StringIO()):

@@ -96,10 +96,10 @@ def test_validate_curve_rejects_empty_partial_and_duplicate(tmp_path):
 
 def test_migration_3_is_additive_idempotent_and_constrained(tmp_path):
     database = Database(tmp_path / "rates.db")
-    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 3
-    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 3
+    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 4
+    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 4
     with database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
         tables = {
             row[0]
             for row in connection.execute(
@@ -146,7 +146,7 @@ def test_migration_3_is_additive_idempotent_and_constrained(tmp_path):
                 ") VALUES ('2026-10-30', -1, 1, 1465, '14,65', "
                 "'GetList', 'f', NULL)"
             )
-    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 3
+    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 4
     with database.connection() as connection:
         row = connection.execute(
             "SELECT COUNT(*) FROM b3_selic_rates"

@@ -51,7 +51,6 @@ class TesouroSubTab(SubTabUI):
         self._busy = BusyIndicator(root)
         factory = dependencies.tesouro_provider_factory
         self._client = dependencies.tesouro_client
-        self._series_cache = dependencies.tesouro_series_cache
         self._precompute = dependencies.tesouro_precompute
         self._btd_client = dependencies.tesouro_btd
         self._services = dependencies.tesouro_services
@@ -66,7 +65,6 @@ class TesouroSubTab(SubTabUI):
             loader=make_loader(
                 self._client,
                 kind,
-                series_cache=self._series_cache,
                 precompute=self._precompute,
                 btd_client=self._btd_client,
                 series_provider=self._series_provider,
@@ -89,7 +87,7 @@ class TesouroSubTab(SubTabUI):
             series_provider=self._series_provider,
             repository=self._repository,
         ) or series_available(
-            self._series_cache,
+            None,
             self.kind,
             series_provider=self._series_provider,
             repository=self._repository,

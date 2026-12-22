@@ -37,6 +37,12 @@ from b3_selic_pre.infrastructure.persistence.market_import_parsing import (
     focus_records,
     legacy_or_direct_payload,
 )
+from b3_selic_pre.infrastructure.persistence.raw_retention import (
+    DOMAIN_FOCUS,
+    RawRetentionStore,
+    database_of,
+    market_domain_for_source,
+)
 
 if TYPE_CHECKING:
     from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
@@ -79,6 +85,26 @@ class MarketImporter:
             self._cache_dir = market_cache_root()
         self._raw_dir = self._cache_dir / "raw"
 
+    def _retention_store(self: MarketImporter) -> RawRetentionStore | None:
+        database = database_of(self._repository)
+        if database is None:
+            return None
+        return RawRetentionStore(database)
+
+    def _record_file(
+        self: MarketImporter,
+        source_key: str,
+        path: Path,
+        domain: str | None = None,
+    ) -> None:
+        store = self._retention_store()
+        if store is None:
+            return
+        key = path.relative_to(self._raw_dir).as_posix()
+        store.record_file(
+            domain or market_domain_for_source(source_key), key, path
+        )
+
     def _import_date_source(self: MarketImporter, source_key: str) -> bool:
         files = date_files(self._raw_dir / source_key)
         if not files:
@@ -89,11 +115,14 @@ class MarketImporter:
                 load_json(path), f"cache bruto {path}"
             )
             observations.append(date_observation(source_key, path, payload))
-        return bool(
+        imported = bool(
             self._repository.import_observations(  # type: ignore[attr-defined]
                 source_key, observations
             )
         )
+        for path in files:
+            self._record_file(source_key, path)
+        return imported
 
     def _import_snapshot_source(
         self: MarketImporter, source_key: str
@@ -121,11 +150,13 @@ class MarketImporter:
             snapshot_observation(source_key, payload, point, label)
             for point in points
         ]
-        return bool(
+        imported = bool(
             self._repository.import_observations(  # type: ignore[attr-defined]
                 source_key, observations
             )
         )
+        self._record_file(source_key, path)
+        return imported
 
     def _import_focus(self: MarketImporter) -> bool:
         path = self._raw_dir / SOURCE_BCB_FOCUS / "focus.json"
@@ -139,11 +170,13 @@ class MarketImporter:
         records = focus_records(payload, fetched)
         if not records:
             return False
-        return bool(
+        imported = bool(
             self._repository.upsert_focus_expectations(  # type: ignore[attr-defined]
                 records
             )
         )
+        self._record_file(SOURCE_BCB_FOCUS, path, DOMAIN_FOCUS)
+        return imported
 
     def import_source(self: MarketImporter, source_key: str) -> bool:
         """Import a single known source from its raw cache."""

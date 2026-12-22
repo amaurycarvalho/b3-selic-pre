@@ -151,6 +151,29 @@ _RATES_SCHEMA_STATEMENTS: tuple[str, ...] = (
      "PRIMARY KEY (reference_date, day_252, day_360))"),
 )
 
+_HOLIDAY_SCHEMA_STATEMENTS: tuple[str, ...] = (
+    ("CREATE TABLE holiday_years ("
+     "year INTEGER PRIMARY KEY, "
+     "source TEXT NOT NULL, "
+     "source_url TEXT NOT NULL DEFAULT '', "
+     "fetched_at TEXT NOT NULL DEFAULT '', "
+     "ttl_seconds INTEGER, "
+     "published INTEGER NOT NULL CHECK (published IN (0, 1)))"),
+    ("CREATE TABLE holidays ("
+     "date TEXT PRIMARY KEY, "
+     "year INTEGER NOT NULL "
+     "REFERENCES holiday_years(year) ON DELETE CASCADE, "
+     "name TEXT NOT NULL, "
+     "category TEXT NOT NULL CHECK (category IN ('ANBIMA', 'B3')))"),
+    "CREATE INDEX idx_holidays_year ON holidays (year)",
+    ("CREATE TABLE raw_cache_state ("
+     "domain TEXT NOT NULL, "
+     "key TEXT NOT NULL, "
+     "verified_at TEXT NOT NULL, "
+     "verified_hash TEXT NOT NULL, "
+     "PRIMARY KEY (domain, key))"),
+)
+
 DEFAULT_MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         1,
@@ -166,6 +189,11 @@ DEFAULT_MIGRATIONS: tuple[Migration, ...] = (
         3,
         _RATES_SCHEMA_STATEMENTS,
         description="Schema do histórico de taxas SELIC Pré",
+    ),
+    Migration(
+        4,
+        _HOLIDAY_SCHEMA_STATEMENTS,
+        description="Schema de feriados e estado do cache bruto",
     ),
 )
 

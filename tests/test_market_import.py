@@ -312,3 +312,132 @@ def test_bridge_empty_state_and_repository_rebinding(tmp_path):
     assert bridge.ensure_ready(other) is True
     assert len(bridge.read(lambda repository: repository.read_series("usd_brl"), other)) == 1
     assert MarketRepositoryBridge(None, raw).ensure_ready() is False
+
+
+def test_importer_records_verification_for_dates_snapshots_and_focus(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_FOCUS,
+        DOMAIN_M2,
+        DOMAIN_MARKET,
+        DOMAIN_RESERVES,
+        RawRetentionStore,
+    )
+
+    raw = _raw(tmp_path)
+    raw.write_quote("bcb_sgs_1", _quote("2026-10-30", 5.4321))
+    raw.write_snapshot(
+        "bcb_sgs_13621",
+        [
+            _quote(
+                "2026-10-30",
+                364540.0,
+                ATIVO_RESERVAS,
+                UNIDADE_RESERVAS,
+                FONTE_RESERVAS,
+            )
+        ],
+        source=FONTE_RESERVAS,
+    )
+    raw.write_snapshot(
+        "bcb_sgs_27810",
+        [
+            _quote(
+                "2026-10-01",
+                7910949081.0,
+                "m2",
+                "BRL_mil",
+                "BCB SGS 27810",
+            )
+        ],
+        unidade="BRL_mil",
+        metodo="oficial",
+        source="BCB SGS 27810",
+    )
+    raw.write_document(
+        "bcb_focus",
+        "focus.json",
+        {
+            "schema_version": 2,
+            "expectations": [
+                {
+                    "ano": 2027,
+                    "mediana": 5.5958,
+                    "data_publicacao": "2026-10-30",
+                }
+            ],
+        },
+    )
+    repo = _repo(tmp_path)
+    MarketImporter(repo, tmp_path).import_all()
+    store = RawRetentionStore(repo.database)
+
+    assert store.get(
+        DOMAIN_MARKET, "bcb_sgs_1/2026-10-30.json"
+    ) is not None
+    assert store.get(
+        DOMAIN_RESERVES, "bcb_sgs_13621/snapshot.json"
+    ) is not None
+    assert store.get(
+        DOMAIN_M2, "bcb_sgs_27810/snapshot.json"
+    ) is not None
+    assert store.get(
+        DOMAIN_FOCUS, "bcb_focus/focus.json"
+    ) is not None
+
+
+def test_bridge_import_cleans_expired_verified_raw_without_emptying_repository(
+    tmp_path,
+):
+    from datetime import UTC, datetime, timedelta
+
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_M2,
+        DOMAIN_MARKET,
+        RawRetentionStore,
+    )
+
+    raw = _raw(tmp_path)
+    raw.write_quote("bcb_sgs_1", _quote("2026-10-30", 5.4321))
+    raw.write_quote("dol_front", _quote("2026-10-30", 5.42, origem="B3 DOL"))
+    raw.write_snapshot(
+        "bcb_sgs_27810",
+        [
+            _quote(
+                "2026-10-01",
+                7910949081.0,
+                "m2",
+                "BRL_mil",
+                "BCB SGS 27810",
+            )
+        ],
+        unidade="BRL_mil",
+        metodo="oficial",
+        source="BCB SGS 27810",
+    )
+    repo = _repo(tmp_path)
+    bridge = MarketRepositoryBridge(repo, raw, cache_dir=tmp_path)
+    bridge.import_all()
+    store = RawRetentionStore(repo.database)
+    old = (datetime.now(UTC) - timedelta(days=31)).isoformat()
+    for domain, key in (
+        (DOMAIN_MARKET, "bcb_sgs_1/2026-10-30.json"),
+        (DOMAIN_MARKET, "dol_front/2026-10-30.json"),
+        (DOMAIN_M2, "bcb_sgs_27810/snapshot.json"),
+    ):
+        state = store.get(domain, key)
+        assert state is not None
+        store.record(domain, key, state.verified_hash, verified_at=old)
+
+    bridge.import_all()
+
+    assert not (tmp_path / "raw" / "bcb_sgs_1" / "2026-10-30.json").exists()
+    assert not (tmp_path / "raw" / "dol_front" / "2026-10-30.json").exists()
+    assert (tmp_path / "raw" / "bcb_sgs_27810" / "snapshot.json").exists()
+    assert repo.read_observations("usd_brl")
+    assert repo.read_observations("dol_front")
+    assert repo.read_observations("m2")
+    assert bridge.ensure_ready()
+    assert repo.read_observations("usd_brl")
+    assert repo.read_observations("dol_front")
+    assert repo.read_observations("m2")
+    assert not (tmp_path / "raw" / "bcb_sgs_1" / "2026-10-30.json").exists()

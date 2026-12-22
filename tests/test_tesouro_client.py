@@ -358,3 +358,39 @@ class TestCachedClient:
         with pytest.raises(CommunicationError):
             client.fetch_vendas(force=True)
         assert cache.read()[0] == CSV
+
+
+def test_read_cached_does_not_remove_verified_expired_raw(tmp_path):
+    from datetime import timezone
+
+    from b3_selic_pre.infrastructure.persistence.database import Database
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_TESOURO,
+        RawRetentionStore,
+    )
+    from b3_selic_pre.infrastructure.persistence.repositories import (
+        SqliteTesouroRepository,
+    )
+    from b3_selic_pre.infrastructure.tesouro_importer import TesouroImporter
+
+    repo = SqliteTesouroRepository(Database(tmp_path / "tesouro.db"))
+    cache = TesouroCache(tmp_path)
+    cache.save(CSV, _metadata())
+    importer = TesouroImporter(repo, str(tmp_path))
+    assert importer.import_resource("vendas") is True
+    store = RawRetentionStore(repo.database)
+    state = store.get(DOMAIN_TESOURO, "vendas:csv")
+    assert state is not None
+    store.record(
+        DOMAIN_TESOURO,
+        "vendas:csv",
+        state.verified_hash,
+        verified_at=(
+            datetime.now(timezone.utc) - timedelta(days=31)
+        ).isoformat(),
+    )
+    client = TesouroDiretoClient(cache=cache, repository=repo)
+
+    assert client.read_cached_vendas() is not None
+    assert cache.csv_path.exists()
+    assert cache.metadata_path.exists()

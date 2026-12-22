@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,6 +60,7 @@ def build_market_services(
     calendar: object | None = None,
     repository: object | None = None,
     database: Database | None = None,
+    raw_ttl_days: Mapping[str, int] | None = None,
 ) -> MarketServices:
     """Build the market services, allowing fake adapters for tests."""
     market_config = config or MarketConfig()
@@ -78,6 +80,7 @@ def build_market_services(
         raw_cache,
         importer=importer,
         lock_path=isolated_market_lock(selected_dir),
+        raw_ttl_days=raw_ttl_days,
     )
     return MarketServices(
         config=market_config,

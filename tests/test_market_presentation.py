@@ -226,9 +226,7 @@ def test_refresh_logs_each_failed_source(tmp_path, caplog):
     assert all(record.exc_info is not None for record in caplog.records)
 
 
-def test_refresh_logs_derived_and_housekeeping_failures(
-    tmp_path, monkeypatch, caplog
-):
+def test_refresh_logs_housekeeping_failure(tmp_path, monkeypatch, caplog):
     controller, services = _controller(
         tmp_path,
         sgs=FakeSgs(_series(ATIVO_USD)),
@@ -238,19 +236,17 @@ def test_refresh_logs_derived_and_housekeeping_failures(
     def fail(*args, **kwargs):
         raise RuntimeError("disco cheio")
 
-    monkeypatch.setattr(services.precompute, "write_derived", fail)
     monkeypatch.setattr(services.precompute, "housekeeping", fail)
 
     with caplog.at_level(logging.ERROR):
         payload = controller.refresh()
 
     assert payload["series"][ATIVO_USD]["itens"]
-    assert "Falha no pré-cálculo derivado de mercado" in caplog.text
     assert "Falha no housekeeping do pré-cálculo de mercado" in caplog.text
     assert all(record.exc_info is not None for record in caplog.records)
 
 
-def test_second_execution_reuses_derived_and_precomputed(tmp_path, monkeypatch):
+def test_second_execution_reuses_precomputed(tmp_path, monkeypatch):
     controller, services = _controller(
         tmp_path,
         sgs=FakeSgs(_series(ATIVO_USD)),
@@ -259,8 +255,8 @@ def test_second_execution_reuses_derived_and_precomputed(tmp_path, monkeypatch):
     first = controller.refresh()
     key = controller._key()
 
-    assert services.precompute.read_derived(key) is not None
     assert services.precompute.read_artifact(key) is not None
+    assert not (tmp_path / "derived").exists()
     calls = []
     monkeypatch.setattr(
         controller, "_build_payload", lambda *a, **k: calls.append(1) or {}

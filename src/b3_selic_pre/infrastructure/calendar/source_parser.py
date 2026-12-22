@@ -132,7 +132,7 @@ def _add_recessos(holidays: list[Holiday], year: int) -> None:
             continue
         if parsed.weekday() >= 5 or parsed in existing:
             continue
-        holidays.append(Holiday(parsed, name))
+        holidays.append(Holiday(parsed, name, "B3"))
         existing.add(parsed)
 
 

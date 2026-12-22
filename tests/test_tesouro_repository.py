@@ -68,7 +68,7 @@ def _sale(pu="15000.123456", data="2026-10-01", valor="30000.00"):
 
 def test_migration_creates_schema_constraints_and_version(tmp_path):
     database = _db(tmp_path)
-    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 3
+    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 4
     with database.connection() as connection:
         version = connection.execute(
             "PRAGMA user_version"
@@ -85,7 +85,7 @@ def test_migration_creates_schema_constraints_and_version(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type = 'index'"
             )
         }
-    assert version == 3
+    assert version == 4
     assert TABLES <= tables
     assert "idx_treasury_sales_date" in indexes
     assert "idx_treasury_inventory_month" in indexes
@@ -531,3 +531,48 @@ def test_cli_action_lock_surrounds_short_repository_transaction(
         "transaction-end",
         "lock-exit",
     ]
+
+
+def test_sales_date_range_query_plan_uses_index_range(tmp_path):
+    repo = SqliteTesouroRepository(_db(tmp_path))
+    repo.replace_sales([_sale()], _metadata("vendas"))
+    with repo.connection() as connection:
+        plan = connection.execute(
+            "EXPLAIN QUERY PLAN "
+            "SELECT p.tipo_titulo, p.vencimento, s.data_liquidacao, "
+            "s.pu_e6, s.quantidade_e2, s.valor_e2 "
+            "FROM treasury_sales s "
+            "JOIN treasury_products p ON p.id = s.product_id "
+            "WHERE s.data_liquidacao >= ? "
+            "AND s.data_liquidacao <= ? "
+            "ORDER BY s.data_liquidacao DESC, p.tipo_titulo ASC, "
+            "p.vencimento ASC, s.pu_e6 ASC, s.quantidade_e2 ASC, "
+            "s.valor_e2 ASC, s.occurrence ASC",
+            ("2026-10-01", "2026-10-31"),
+        ).fetchall()
+    details = " ".join(str(row[-1]) for row in plan)
+    assert "SEARCH" in details
+    assert "data_liquidacao>=" in details or "data_liquidacao>" in details
+
+
+def test_tesouro_filters_preserve_results_with_bounds(tmp_path):
+    repo = SqliteTesouroRepository(_db(tmp_path))
+    repo.replace_sales(
+        [_sale(data="2026-10-01"), _sale(data="2026-10-15", pu="1.000000")],
+        _metadata("vendas"),
+    )
+    assert len(repo.read_sales()) == 2
+    assert [
+        item.data_liquidacao
+        for item in repo.read_sales(
+            inicio="2026-10-10", fim="2026-10-20"
+        )
+    ] == ["2026-10-15"]
+    assert [
+        item.data_liquidacao
+        for item in repo.read_sales(inicio="2026-10-10")
+    ] == ["2026-10-15"]
+    assert [
+        item.data_liquidacao
+        for item in repo.read_sales(fim="2026-10-10")
+    ] == ["2026-10-01"]

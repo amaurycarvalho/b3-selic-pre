@@ -106,10 +106,10 @@ def test_cache_only_builds_from_snapshot_without_network(tmp_path):
     assert payload["latest_data_date"] == points[-1].data
     assert payload["indicadores"]["regime"]
     assert source.calls == []
-    assert services.precompute.read_artifact(payload["hash"]) is None
+    assert not (tmp_path / "reservas").exists()
 
 
-def test_refresh_fetches_persists_and_reuses_artifact(tmp_path, monkeypatch):
+def test_refresh_persists_and_reuses_repository_without_artifact(tmp_path):
     points = _series()
     controller, services, source = _controller(tmp_path, points=points)
 
@@ -119,35 +119,27 @@ def test_refresh_fetches_persists_and_reuses_artifact(tmp_path, monkeypatch):
     assert first["serie"]["itens"]
     assert first["erros_fontes"] == []
     assert services.raw.read_snapshot(RESERVES_SOURCE) is not None
-    artifact = services.precompute.read_artifact(first["hash"])
-    assert artifact is not None
+    assert not (tmp_path / "reservas").exists()
 
-    calls = []
-    monkeypatch.setattr(
-        controller,
-        "_build_payload",
-        lambda *args, **kwargs: calls.append(1) or {},
-    )
-
+    source.calls.clear()
     second = controller.load_cache_only()
 
-    assert calls == []
+    assert source.calls == []
     assert second["serie"] == first["serie"]
 
 
-def test_refresh_invalidates_artifact_on_value_or_parameter_change(tmp_path):
+
+def test_refresh_recomputes_hash_on_value_or_parameter_change(tmp_path):
     points = _series()
     controller, services, _ = _controller(tmp_path, points=points)
     first = controller.refresh()
-    old_key = first["hash"]
 
     revised = [*points[:-1], _quote(points[-1].data, 999999.0)]
     controller.services.source = FakeSource(revised)
     second = controller.refresh()
 
-    assert second["hash"] != old_key
-    assert services.precompute.read_artifact(second["hash"]) is not None
-    assert services.precompute.read_artifact(old_key) is not None
+    assert second["hash"] != first["hash"]
+    assert not (tmp_path / "reservas").exists()
 
     controller.config = ReservesConfig.from_mapping(
         {"limiares": {"var_aumento": 5.0}}
@@ -156,27 +148,6 @@ def test_refresh_invalidates_artifact_on_value_or_parameter_change(tmp_path):
 
     assert third["hash"] != second["hash"]
 
-
-def test_refresh_keeps_previous_artifact_on_precompute_failure(
-    tmp_path, monkeypatch
-):
-    points = _series()
-    controller, services, _ = _controller(tmp_path, points=points)
-    first = controller.refresh()
-    old_key = first["hash"]
-
-    def fail(*args, **kwargs):
-        raise RuntimeError("disco cheio")
-
-    monkeypatch.setattr(services.precompute, "_write_json", fail)
-    controller.services.source = FakeSource(
-        [*points[:-1], _quote(points[-1].data, 999999.0)]
-    )
-
-    payload = controller.refresh()
-
-    assert payload["serie"]["itens"]
-    assert services.precompute.read_artifact(old_key) is not None
 
 
 def test_refresh_keeps_previous_state_on_network_failure(tmp_path):
@@ -204,38 +175,6 @@ def test_refresh_logs_source_failure(tmp_path, caplog):
     assert payload["serie"]["itens"]
     assert "Falha ao atualizar a fonte de reservas" in caplog.text
     assert FONTE_RESERVAS in caplog.text
-    assert caplog.records[-1].exc_info is not None
-
-
-def test_refresh_logs_precompute_failure(tmp_path, monkeypatch, caplog):
-    controller, services, _ = _controller(tmp_path, points=_series())
-
-    def fail(*args, **kwargs):
-        raise RuntimeError("disco cheio")
-
-    monkeypatch.setattr(services.precompute, "update_if_changed", fail)
-
-    with caplog.at_level(logging.ERROR):
-        payload = controller.refresh()
-
-    assert payload["serie"]["itens"]
-    assert "Falha no pré-cálculo das Reservas Internacionais" in caplog.text
-    assert caplog.records[-1].exc_info is not None
-
-
-def test_refresh_logs_housekeeping_failure(tmp_path, monkeypatch, caplog):
-    controller, services, _ = _controller(tmp_path, points=_series())
-
-    def fail(*args, **kwargs):
-        raise RuntimeError("disco cheio")
-
-    monkeypatch.setattr(services.precompute, "housekeeping", fail)
-
-    with caplog.at_level(logging.ERROR):
-        payload = controller.refresh()
-
-    assert payload["serie"]["itens"]
-    assert "Falha no housekeeping das Reservas Internacionais" in caplog.text
     assert caplog.records[-1].exc_info is not None
 
 

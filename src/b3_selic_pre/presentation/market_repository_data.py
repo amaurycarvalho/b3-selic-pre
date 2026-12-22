@@ -55,12 +55,12 @@ class MarketRepositoryMixin:
         repository: object, series_id: str
     ) -> str | None:
         try:
-            rows = repository.read_observations(series_id)  # type: ignore[attr-defined]
+            observation = repository.latest_observation(series_id)  # type: ignore[attr-defined]
         except Exception:
             return None
-        if not rows:
+        if observation is None:
             return None
-        return str(rows[-1].reference_date)
+        return str(observation.reference_date)
 
     def _reference(self: MarketRepositoryMixin) -> str:
         repository = self._repository()

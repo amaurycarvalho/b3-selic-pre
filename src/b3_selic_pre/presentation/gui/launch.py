@@ -86,7 +86,6 @@ def launch_gui(
         latest_version=fetch_latest_version,
         tesouro_client=tesouro_services.client,
         tesouro_provider_factory=tesouro_services.provider_factory,
-        tesouro_series_cache=None,
         tesouro_precompute=tesouro_services.precompute,
         tesouro_btd=tesouro_services.btd_client,
         tesouro_services=tesouro_services,

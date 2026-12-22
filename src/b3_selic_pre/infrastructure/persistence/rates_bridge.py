@@ -50,6 +50,7 @@ class RateHistoryBridge:
         cache_dir: str | Path | None = None,
         importer: RateHistoryImporter | None = None,
         lock_path: str | Path | None = None,
+        max_age_days: int = 30,
     ) -> None:
         """Store repository, raw cache, importer and lock dependencies."""
         self.repository = repository
@@ -66,9 +67,31 @@ class RateHistoryBridge:
             else None
         )
         self._signature: str | None = None
+        self._cached_signature: str | None = None
+        self._signature_stamp: tuple[int, int, int] | None = None
+        self.max_age_days = max_age_days
+
+    def _directory_stamp(
+        self: RateHistoryBridge,
+    ) -> tuple[int, int, int] | None:
+        try:
+            stat = self.cache_dir.stat()
+        except OSError:
+            return None
+        return stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size
 
     def _current_signature(self: RateHistoryBridge) -> str:
-        return _raw_signature(self.cache_dir)
+        stamp = self._directory_stamp()
+        if (
+            self._cached_signature is not None
+            and stamp is not None
+            and stamp == self._signature_stamp
+        ):
+            return self._cached_signature
+        signature = _raw_signature(self.cache_dir)
+        self._cached_signature = signature
+        self._signature_stamp = stamp
+        return signature
 
     def _resolve_repository(
         self: RateHistoryBridge,
@@ -83,6 +106,8 @@ class RateHistoryBridge:
                 else None
             )
             self._signature = None
+            self._cached_signature = None
+            self._signature_stamp = None
         return selected
 
     def ensure_ready(
@@ -109,6 +134,8 @@ class RateHistoryBridge:
     def invalidate(self: RateHistoryBridge) -> None:
         """Force the next ``ensure_ready`` to inspect the raw cache again."""
         self._signature = None
+        self._cached_signature = None
+        self._signature_stamp = None
 
     def note_write(self: RateHistoryBridge) -> None:
         """Record that the current raw cache is already in the repository."""

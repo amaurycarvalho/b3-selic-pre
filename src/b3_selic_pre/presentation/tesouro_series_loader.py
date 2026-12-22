@@ -1,4 +1,4 @@
-"""Leitura das séries analíticas do Tesouro Direto."""
+"""Leitura das séries analíticas do Tesouro Direto via repositório."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ from collections.abc import Sequence
 from typing import Protocol
 
 from b3_selic_pre.application.tesouro import (
-    CachedTesouroSeriesProvider,
     RepositoryTesouroSeriesProvider,
     SeriesPoint,
 )
@@ -35,7 +34,7 @@ class StoredSeriesLike(Protocol):
 
 
 class SeriesCache(Protocol):
-    """Adapter used to read precomputed series snapshots."""
+    """Compatibility protocol for injected series providers."""
 
     def expected_hashes(
         self: SeriesCache, name: str
@@ -56,62 +55,17 @@ class SeriesCache(Protocol):
         return False
 
 
-def _snapshot(
-    series_cache: SeriesCache | None, name: str
-) -> StoredSeriesLike | None:
-    if series_cache is None:
-        return None
-    expected = series_cache.expected_hashes(name)
-    return series_cache.read(name, expected_hashes=expected)
-
-
-def _points(
-    stored: dict[str, StoredSeriesLike], name: str
-) -> Sequence[SeriesPoint]:
-    payload = stored.get(name)
-    return payload.points if payload is not None else ()
-
-
-def _provider(
-    stored: dict[str, StoredSeriesLike],
-) -> CachedTesouroSeriesProvider:
-    return CachedTesouroSeriesProvider(
-        estoque=_points(stored, "estoque"),
-        demanda=_points(stored, "demanda"),
-        fluxo=_points(stored, "fluxo"),
-    )
-
-
-def _titles(stored: dict[str, StoredSeriesLike]) -> tuple[str, ...]:
-    return tuple(
-        sorted(
-            {
-                title
-                for payload in stored.values()
-                for title in payload.titles
-            }
-        )
-    )
-
-
-def _fluxo_latest(stored: dict[str, StoredSeriesLike]) -> str | None:
-    payload = stored.get("fluxo")
-    return payload.latest_data_date if payload is not None else None
-
-
 def _normalize_source(
     series_cache: object | None,
     series_provider: object | None,
     repository: object | None,
-) -> tuple[object | None, object | None, object | None]:
+) -> tuple[object | None, object | None]:
     if series_provider is None and series_cache is not None:
         if hasattr(series_cache, "load"):
             series_provider = series_cache
-            series_cache = None
         elif hasattr(series_cache, "read_sales"):
             repository = series_cache
-            series_cache = None
-    return series_cache, series_provider, repository
+    return series_provider, repository
 
 
 def _load_provider(
@@ -167,29 +121,11 @@ def series_data(
     series_provider: object | None = None,
     repository: object | None = None,
 ) -> AnaliseData | None:
-    """Build sub-tab data from repository or legacy snapshots."""
-    series_cache, series_provider, repository = _normalize_source(
+    """Build sub-tab data from the repository, ignoring legacy snapshots."""
+    series_provider, repository = _normalize_source(
         series_cache, series_provider, repository
     )
-    if series_provider is not None or repository is not None:
-        return _repository_data(kind, series_provider, repository)
-    if series_cache is None:
-        return None
-    stored: dict[str, StoredSeriesLike] = {}
-    for name in _KIND_SOURCES[kind]:
-        payload = _snapshot(series_cache, name)
-        if payload is None:
-            return None
-        stored[name] = payload
-    reference = stored.get("estoque") or stored["demanda"]
-    return AnaliseData(
-        provider=_provider(stored),
-        titles=_titles(stored),
-        latest_data_date=reference.latest_data_date,
-        source=reference.source,
-        extracted_at=reference.extracted_at,
-        fluxo_latest_data_date=_fluxo_latest(stored),
-    )
+    return _repository_data(kind, series_provider, repository)
 
 
 def series_available(
@@ -200,18 +136,14 @@ def series_available(
     repository: object | None = None,
 ) -> bool:
     """Return whether every series needed by a sub-tab exists."""
-    series_cache, series_provider, repository = _normalize_source(
+    series_provider, repository = _normalize_source(
         series_cache, series_provider, repository
     )
-    if series_provider is not None or repository is not None:
-        if series_provider is None and repository is not None:
-            series_provider = RepositoryTesouroSeriesProvider(repository)
-        return _provider_available(series_provider, _KIND_SOURCES[kind])
-    if series_cache is None:
+    if series_provider is None and repository is not None:
+        series_provider = RepositoryTesouroSeriesProvider(repository)
+    if series_provider is None:
         return False
-    return all(
-        series_cache.has(name) for name in _KIND_SOURCES[kind]
-    )
+    return _provider_available(series_provider, _KIND_SOURCES[kind])
 
 
 __all__ = [

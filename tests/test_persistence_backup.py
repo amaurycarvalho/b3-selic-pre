@@ -117,3 +117,66 @@ def test_backup_uses_configured_auxiliary_connection(tmp_path):
         used = backup_database(database, tmp_path / "manual.db")
     assert used.exists()
     assert len(calls) >= 2
+
+
+def _full_database(tmp_path):
+    from tests.persistence_all_domains import seed_all_domains
+
+    database = Database(tmp_path / "b3-selic-pre.db")
+    seed_all_domains(database)
+    return database
+
+
+def test_backup_with_wal_and_restore_preserves_all_domains(tmp_path):
+    from tests.persistence_all_domains import assert_all_domains
+
+    database = _full_database(tmp_path)
+    reader = database.connect()
+    try:
+        reader.execute("BEGIN")
+        reader.execute("SELECT COUNT(*) FROM treasury_sales").fetchone()
+        backup_path = backup_database(database)
+    finally:
+        reader.execute("ROLLBACK")
+        reader.close()
+    with database.connection() as connection:
+        connection.execute("DELETE FROM treasury_sales")
+        connection.execute("DELETE FROM market_observations")
+        connection.execute("DELETE FROM focus_expectations")
+        connection.execute("DELETE FROM b3_selic_rates")
+        connection.execute("DELETE FROM holidays")
+    assert database.path.exists()
+
+    restored = restore_backup(backup_path, database)
+
+    assert restored == database.path
+    assert check_integrity(database) == "ok"
+    with database.connection() as connection:
+        assert connection.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0] == 4
+    assert_all_domains(database)
+
+
+def test_corruption_on_full_database_is_detected_and_file_preserved(tmp_path):
+    database = _full_database(tmp_path)
+    backup_database(database)
+    original = database.path.read_bytes()
+    database.path.write_bytes(b"corrupted-data" * 100)
+    corrupted = database.path.read_bytes()
+    with pytest.raises(PersistenceCorruptionError):
+        check_integrity(database)
+    assert database.path.read_bytes() == corrupted
+    assert original != corrupted
+
+
+def test_rollback_preserves_all_domain_data(tmp_path):
+    from tests.persistence_all_domains import assert_all_domains
+
+    database = _full_database(tmp_path)
+    with pytest.raises(RuntimeError):
+        with transaction(database) as connection:
+            connection.execute("DELETE FROM treasury_sales")
+            connection.execute("DELETE FROM holidays")
+            raise RuntimeError("falha de escrita")
+    assert_all_domains(database)

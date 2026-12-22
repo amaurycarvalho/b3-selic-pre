@@ -4,17 +4,65 @@ from __future__ import annotations
 
 import logging
 import shutil
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from b3_selic_pre.infrastructure.market.precompute_cache import (
     MarketPrecomputeCache,
 )
 from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
+from b3_selic_pre.infrastructure.persistence.market_retention import (
+    cleanup_market_raw_dir,
+)
+from b3_selic_pre.infrastructure.persistence.raw_retention import (
+    database_of,
+    market_domain_for_source,
+)
 
 RETENTION_YEARS = 3
 
 logger = logging.getLogger(__name__)
+
+
+def domain_for_market_source(source: str) -> str:
+    """Return the retention domain of a market raw source."""
+    return market_domain_for_source(source)
+
+
+def run_raw_housekeeping_dir(
+    raw_dir: Path,
+    database: object,
+    *,
+    now: datetime | None = None,
+) -> list[str]:
+    """Remove verified raw market files whose grace TTL elapsed."""
+    return cleanup_market_raw_dir(raw_dir, database, now=now)
+
+
+def run_raw_housekeeping(
+    cache: MarketRawCache,
+    reference: str | None = None,
+    *,
+    database: object | None = None,
+) -> list[str]:
+    """Remove verified raw files whose grace TTL elapsed."""
+    if database is None:
+        return []
+    return run_raw_housekeeping_dir(cache.raw_dir, database)
+
+
+def run_verified_raw_housekeeping(
+    cache_dir: str | Path,
+    repository: object,
+    *,
+    now: datetime | None = None,
+) -> list[str]:
+    """Run raw housekeeping using the repository database verification."""
+    database = database_of(repository)
+    if database is None:
+        return []
+    raw_dir = Path(cache_dir) / "raw"
+    return run_raw_housekeeping_dir(raw_dir, database, now=now)
 
 
 def shift_years(value: date, years: int) -> date:
@@ -60,22 +108,6 @@ def _remove(path: Path) -> bool:
         return False
 
 
-def run_raw_housekeeping(
-    cache: MarketRawCache, reference: str
-) -> list[str]:
-    """Remove raw files older than the retention window."""
-    if not cache.raw_dir.exists():
-        return []
-    removed: list[str] = []
-    for source_dir in sorted(cache.raw_dir.glob("*")):
-        if not source_dir.is_dir():
-            continue
-        for target in sorted(source_dir.glob("*.json")):
-            if expired(target.stem, reference) and _remove(target):
-                removed.append(str(target))
-    return removed
-
-
 def run_precompute_housekeeping(
     cache: MarketPrecomputeCache, reference: str
 ) -> list[str]:
@@ -104,13 +136,18 @@ def run_precompute_housekeeping(
 
 
 def run_housekeeping(
-    cache_dir: str | Path, reference: str
+    cache_dir: str | Path,
+    reference: str,
+    *,
+    repository: object | None = None,
+    database: object | None = None,
 ) -> dict[str, list[str]]:
     """Run raw and precompute housekeeping for the market cache."""
     raw = MarketRawCache(cache_dir)
     precompute = MarketPrecomputeCache(cache_dir)
+    db = database if database is not None else database_of(repository)
     return {
-        "raw": run_raw_housekeeping(raw, reference),
+        "raw": run_raw_housekeeping(raw, reference, database=db),
         "precomputed": run_precompute_housekeeping(precompute, reference),
     }
 
@@ -118,9 +155,12 @@ def run_housekeeping(
 __all__ = [
     "RETENTION_YEARS",
     "cutoff",
+    "domain_for_market_source",
     "expired",
     "run_housekeeping",
     "run_precompute_housekeeping",
     "run_raw_housekeeping",
+    "run_raw_housekeeping_dir",
+    "run_verified_raw_housekeeping",
     "shift_years",
 ]

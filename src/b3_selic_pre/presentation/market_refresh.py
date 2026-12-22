@@ -133,24 +133,6 @@ class RefreshMixin:
             latest = self._latest() or today
             key = self._key()
             signatures = self._signatures()
-            try:
-                if self._precompute().read_derived(key) is None:
-                    self._precompute().write_derived(
-                        key,
-                        {
-                            "janela": payload.get("janela"),
-                            "series": payload.get("series"),
-                            "indicadores": payload.get("indicadores"),
-                        },
-                        signatures,
-                        latest,
-                    )
-            except Exception as exc:
-                log_exception_once(
-                    logger,
-                    exc,
-                    "Falha no pré-cálculo derivado de mercado",
-                )
             self._precompute().update_if_changed(
                 key, signatures, latest, lambda: payload
             )

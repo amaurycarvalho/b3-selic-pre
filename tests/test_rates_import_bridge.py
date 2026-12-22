@@ -149,3 +149,119 @@ def test_bridge_concurrent_ensure_ready_does_not_deadlock(tmp_path):
     loaded = repo.read_curve("2026-10-30")
     assert loaded is not None
     assert loaded.records == _records()
+
+
+def test_importer_records_verification_and_housekeeping_preserves_history(
+    tmp_path,
+):
+    from datetime import UTC, datetime, timedelta
+
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_RATES,
+        RawRetentionStore,
+    )
+
+    cache_dir = tmp_path / "rates"
+    database = Database(tmp_path / "db.sqlite")
+    repo = SqliteRateRepository(database)
+    _seed(cache_dir, "2026-10-30")
+    importer = RateHistoryImporter(repo, cache_dir)
+
+    assert importer.import_all() == {"2026-10-30": True}
+    store = RawRetentionStore(database)
+    state = store.get(DOMAIN_RATES, "2026-10-30")
+    assert state is not None
+    old = (datetime.now(UTC) - timedelta(days=31)).isoformat()
+    store.record(
+        DOMAIN_RATES, "2026-10-30", state.verified_hash, verified_at=old
+    )
+    removed = DiskCache(cache_dir).housekeeping(
+        max_age_days=30, repository=repo
+    )
+    assert removed == ["2026-10-30"]
+    assert not (cache_dir / "2026-10-30.json").exists()
+    loaded = repo.read_curve("2026-10-30")
+    assert loaded is not None
+    assert loaded.records == _records()
+
+
+def test_importer_does_not_refresh_verification_of_same_hash(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_RATES,
+        RawRetentionStore,
+    )
+
+    cache_dir = tmp_path / "rates"
+    database = Database(tmp_path / "db.sqlite")
+    repo = SqliteRateRepository(database)
+    _seed(cache_dir, "2026-10-30")
+    _seed(cache_dir, "2026-10-29")
+    importer = RateHistoryImporter(repo, cache_dir)
+    assert importer.import_all() == {
+        "2026-10-29": True,
+        "2026-10-30": True,
+    }
+    store = RawRetentionStore(database)
+    first = store.get(DOMAIN_RATES, "2026-10-30")
+    assert first is not None
+    store.record(
+        DOMAIN_RATES,
+        "2026-10-30",
+        first.verified_hash,
+        verified_at="2020-01-01T00:00:00+00:00",
+    )
+    importer.import_all()
+    again = store.get(DOMAIN_RATES, "2026-10-30")
+    assert again is not None
+    assert again.verified_at == "2020-01-01T00:00:00+00:00"
+
+
+def test_bridge_signature_cache_avoids_full_scan_and_detects_changes(
+    tmp_path, monkeypatch
+):
+    import b3_selic_pre.infrastructure.persistence.rates_bridge as rb
+
+    cache_dir = tmp_path / "rates"
+    repo = SqliteRateRepository(Database(tmp_path / "db.sqlite"))
+    _seed(cache_dir, "2026-10-30")
+    bridge = RateHistoryBridge(repo, cache_dir=cache_dir)
+    calls = []
+    real = rb._raw_signature
+
+    def counted(path):
+        calls.append(1)
+        return real(path)
+
+    monkeypatch.setattr(rb, "_raw_signature", counted)
+    assert bridge.ensure_ready()
+    assert bridge.ensure_ready()
+    assert calls == [1]
+    _seed(cache_dir, "2026-10-31")
+    assert bridge.ensure_ready()
+    assert calls == [1, 1]
+    assert repo.read_dates() == ["2026-10-30", "2026-10-31"]
+
+
+def test_importer_skips_redundant_parse_when_hash_and_rows_match(
+    tmp_path, monkeypatch
+):
+    import b3_selic_pre.infrastructure.persistence.rates_importer as ri
+
+    cache_dir = tmp_path / "rates"
+    repo = SqliteRateRepository(Database(tmp_path / "db.sqlite"))
+    _seed(cache_dir, "2026-10-30")
+    importer = RateHistoryImporter(repo, cache_dir)
+    assert importer.import_all() == {"2026-10-30": True}
+    parsed = []
+    real = ri._load_entry
+
+    def counted(path):
+        parsed.append(path.name)
+        return real(path)
+
+    monkeypatch.setattr(ri, "_load_entry", counted)
+    assert importer.import_all() == {}
+    assert parsed == []
+    _seed(cache_dir, "2026-10-31")
+    assert importer.import_all() == {"2026-10-31": True}
+    assert parsed == ["2026-10-31.json"]

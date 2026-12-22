@@ -35,7 +35,6 @@ from b3_selic_pre.presentation.tesouro_loaders import (
     cache_available,
     make_loader,
 )
-from b3_selic_pre.presentation.tesouro_precompute import TesouroPrecompute
 from b3_selic_pre.presentation.tesouro_series_loader import (
     series_available,
     series_data,
@@ -220,16 +219,6 @@ def test_repository_precompute_imports_only_affected_sources(
     assert not (tmp_path / "analytics").exists()
 
 
-def test_presentation_precompute_can_delegate_to_repository(tmp_path):
-    calls = []
-    precompute = TesouroPrecompute(
-        repository_precompute=lambda kind, data: calls.append(kind)
-    )
-    precompute(KIND_ESTOQUE, object())
-
-    assert calls == [KIND_ESTOQUE]
-
-
 def test_stock_series_snapshot_uses_repository_btd_latest(tmp_path):
     repo, _importer = _seed(tmp_path)
     loaded = RepositoryTesouroSeriesProvider(repo).load()
@@ -339,3 +328,49 @@ def test_apetite_latest_date_uses_demand_not_stock(tmp_path):
     assert estoque.latest_data_date == "2026-10"
     assert geral is not None
     assert geral.latest_data_date == "2026-10"
+
+
+def test_loader_avoids_csv_parse_when_raw_hash_matches_and_detects_change(
+    tmp_path, monkeypatch
+):
+    import b3_selic_pre.infrastructure.tesouro_repository_bridge as bridge_mod
+    from b3_selic_pre.infrastructure.tesouro_cache import TesouroCache
+    from b3_selic_pre.infrastructure.tesouro_cached_client import (
+        TesouroDiretoClient,
+    )
+
+    repo, _importer = _seed(tmp_path)
+    client = TesouroDiretoClient(
+        cache=TesouroCache(tmp_path), repository=repo
+    )
+
+    def fail(*args, **kwargs):
+        raise AssertionError("parse CSV redundante")
+
+    monkeypatch.setattr(bridge_mod, "parse_vendas", fail)
+    monkeypatch.setattr(bridge_mod, "parse_estoque", fail)
+    sales = client.read_cached_vendas()
+    stock = client.read_cached_estoque()
+    assert sales is not None and len(sales[0]) == 1
+    assert stock is not None and len(stock[0]) == 1
+    data = make_loader(
+        client,
+        KIND_ESTOQUE,
+        series_provider=RepositoryTesouroSeriesProvider(repo),
+        repository=repo,
+    )(True, False)
+    assert data is not None
+
+    monkeypatch.undo()
+    updated = (
+        HEADER
+        + "\nTesouro Selic 2029;02/01/2029;01/10/2026;"
+        "15000,123456;2,00;30000,00\n"
+        "Tesouro Selic 2029;02/01/2029;02/10/2026;"
+        "15000,123456;1,00;15000,00\n"
+    ).encode()
+    TesouroCache(tmp_path).save(updated, _metadata())
+    refreshed = client.read_cached_vendas()
+    assert refreshed is not None
+    assert len(refreshed[0]) == 2
+    assert len(repo.read_sales()) == 2

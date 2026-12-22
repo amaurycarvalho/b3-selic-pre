@@ -12,10 +12,14 @@ externas são endpoints públicos da B3, do Tesouro Transparente, do Banco Centr
 em `src/b3_selic_pre/infrastructure/`.
 
 A persistência local em SQLite, incluindo localização do banco, backup,
-recuperação, codec decimal e validação de entradas externas antes da gravação,
-está documentada em [docs/misc/persistence.md](persistence.md). Os arquivos
-brutos baixados das fontes acima continuam no cache
-`$XDG_CACHE_HOME/b3-selic-pre/`, fora do banco.
+recuperação, codec decimal, validação de entradas externas antes da gravação e
+política de retenção, está documentada em
+[docs/misc/persistence.md](persistence.md). O histórico normalizado fica no
+SQLite; os arquivos brutos baixados das fontes acima permanecem no cache
+`$XDG_CACHE_HOME/b3-selic-pre/`, fora do banco, por um TTL de graça
+pós-verificação (30 dias por padrão; 90 dias para M2 e snapshots mensais) e
+podem ser removidos pelo housekeeping do domínio. Após a expiração, a
+recuperação depende do SQLite/backup, sem recriação automática dos brutos.
 
 | Fonte | Base URL | Uso | Autenticação |
 | --- | --- | --- | --- |
@@ -229,18 +233,31 @@ seguem o fluxo de erro da aplicação, sem retry.
   armazenados em milhares de reais e apresentados em R$ trilhões. A série é
   mensal e usa janelas de 6 meses a 10 anos; as duas fontes são persistidas
   separadamente e o 27810 prevalece sobre o 27842 na mesma data.
-- **Feriados:** página HTML anual da ANBIMA; o parser extrai feriados nacionais e
-  recessos e mantém cache por ano com fallback para o cache anterior.
+- **Feriados:** página HTML anual da ANBIMA; o parser extrai feriados nacionais
+  como categoria `ANBIMA` e injeta os recessos de 24/12 e 31/12 como categoria
+  `B3`. Os anos, metadados, TTL, cache negativo e categorias ficam no SQLite
+  (`holiday_years`, `holidays`, `idx_holidays_year`), com fallback para o cache
+  persistido anterior. O JSON legado `calendar/holidays/{ano}.json` é importado
+  de forma lazy e read-only (sem alterar os arquivos), inferindo os recessos B3
+  conhecidos e ignorando arquivos inválidos; listagens e exportações informam a
+  origem de cada item. O arquivo legado pode ser removido pelo housekeeping
+  somente após migração verificada e TTL de graça de 30 dias.
 - **Mercado, reservas e M2** compartilham o cache bruto por fonte/data em
-  `$XDG_CACHE_HOME/b3-selic-pre/market/raw/` e artefatos pré-calculados em
-  `$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/`. O cache bruto permanece
-  como origem de auditoria e reconstrução; as observações normalizadas e as
-  expectativas Focus ficam no SQLite (`b3-selic-pre.db`) e são consultadas
-  repository-first por GUI, CLI e MCP. A reconstrução lazy a partir do cache
-  bruto não acessa a rede nem altera arquivos; o fallback legado é usado apenas
-  quando não há dados persistidos aplicáveis. Os artefatos derivados
-  pré-calculados continuam gravados/consumidos nesta fase. Falha de persistência
-  é `PersistenceError`, distinta de `CommunicationError` e de erro de fonte,
+  `$XDG_CACHE_HOME/b3-selic-pre/market/raw/`; apenas o artefato pré-calculado de
+  mercado permanece em `$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/` (com
+  equivalência e ganho de desempenho medidos em `persistence.md`); reservas e M2
+  não usam artefatos derivados e são calculados a partir do repositório. As
+  observações
+  normalizadas e as expectativas Focus ficam no SQLite (`b3-selic-pre.db`) e são
+  consultadas repository-first por GUI, CLI e MCP. O cache bruto fica como
+  auditoria/fallback temporário por 30 dias pós-verificação (90 dias para M2 e
+  snapshots mensais), removível apenas sob lock após hash e linhas conferirem;
+  após expirar, o SQLite continua respondendo sem rede, sem esvaziar nem
+  recriar arquivos brutos. A reconstrução lazy a partir do cache bruto não
+  acessa a rede nem altera arquivos; o fallback legado é usado apenas quando não
+  há dados persistidos aplicáveis. O artefato de mercado permanece justificado
+  pelo benchmark; derivados de reservas e M2 foram removidos. Falha de persistência é
+  `PersistenceError`, distinta de `CommunicationError` e de erro de fonte,
   preserva o cache bruto e os dados anteriores e é reportada sem rebaixar o
   resultado da aquisição. Todos os clients usam timeout, retry transitório com
   backoff e erros de fonte explícitos.
@@ -320,7 +337,8 @@ retries, vira `CommunicationError`.
 
 ### Cache bruto e repositório SQLite
 
-O cache bruto de aquisição permanece fora do banco:
+O cache bruto de aquisição permanece fora do banco e sujeito ao TTL de graça de
+30 dias pós-importação verificada (CSV, metadados e cache normalizado do BTD):
 
 ```text
 $XDG_CACHE_HOME/b3-selic-pre/tesouro/
@@ -337,12 +355,17 @@ $XDG_CACHE_HOME/b3-selic-pre/tesouro/
 └── estoque-btd.json      # cache normalizado do BTD, proveniência do XLSX
 ```
 
-Cada recurso tem CSV e metadata independentes, sem poda. O TTL é aplicado por
-recurso: vendas e recompras usam 1 hora quando o dado mais recente alcança o dia
-corrente ou o último dia útil e 6 horas quando é histórico; cupom, vencimentos e
-estoque usam 24 horas. Cache ausente, vazio, corrompido, incompleto ou com
-`schema_version` antigo é tratado como miss. A escrita do CSV/JSON e do metadata
-é atômica. Falha em um recurso preserva a versão anterior e não impede os demais.
+Cada recurso tem CSV e metadata independentes; a retenção de três anos do
+conteúdo é feita no SQLite e os arquivos brutos seguem o TTL de graça de 30 dias
+pós-importação verificada. O TTL de validade é aplicado por recurso: vendas e
+recompras usam 1 hora quando o dado mais recente alcança o dia corrente ou o
+último dia útil e 6 horas quando é histórico; cupom, vencimentos e estoque usam
+24 horas. Cache ausente, vazio, corrompido, incompleto ou com `schema_version`
+antigo é tratado como miss. A escrita do CSV/JSON e do metadata é atômica.
+Falha em um recurso preserva a versão anterior e não impede os demais. O
+housekeeping remove CSV/metadados/BTD somente sob lock e após `import_sha256`
+compatível, linhas presentes no repositório e TTL vencido; arquivos alterados
+ou com falha de importação são preservados.
 O `estoque-btd.json` é o cache de aquisição/proveniência do BTD (não há XLSX
 bruto persistido) e seus valores em reais são normalizados explicitamente para
 centavos antes de ir ao SQLite.
@@ -364,10 +387,10 @@ relativa ao `latest_data_date` e sem datas futuras. A sobreposição BTD consult
 maior mês do CKAN. As janelas 14d/3m/12m/3a consultam os mesmos dados
 normalizados, sem parse de CSV e sem rede; a invalidação é por hash da origem
 (vendas afetam demanda/fluxo; recompra afeta fluxo; estoque/BTD afetam estoque).
-O caminho padrão não grava novos snapshots JSON em `analytics/series/`; os
+O caminho padrão não grava nem lê snapshots JSON em `analytics/series/`; os
 arquivos JSON de `$XDG_CACHE_HOME/b3-selic-pre/tesouro/analytics/` existentes
-são legados preservados apenas como referência de contrato e testes de
-equivalência, sem remoção automática. Sem dados no repositório nem cache bruto,
+são legados ignorados e podem ser removidos após a migração verificada, sem
+afetar as séries. Sem dados no repositório nem cache bruto,
 a sub-aba orienta clicar em `Atualizar`.
 
 ### Semântica de valor e quantidade

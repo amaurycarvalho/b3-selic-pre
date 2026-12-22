@@ -133,9 +133,9 @@ class RepositoryRateMixin:
         source: str,
         ttl_minutes: int | None,
         fetched_at: str,
-    ) -> None:
+    ) -> bool:
         if self._repository is None:
-            return
+            return False
         try:
             self._repository.replace_curve(  # type: ignore[attr-defined]
                 date_str,
@@ -150,9 +150,13 @@ class RepositoryRateMixin:
                 date_str,
                 exc,
             )
-            return
+            return False
         if self._bridge is not None:
             self._bridge.note_write()
+        recorder = getattr(self._cache, "record_verified", None)
+        if callable(recorder):
+            recorder(date_str, self._repository)
+        return True
 
     def _store_curve(
         self: RepositoryRateMixin,

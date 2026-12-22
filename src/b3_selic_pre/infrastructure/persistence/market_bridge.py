@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from b3_selic_pre.infrastructure.action_lock import action_lock
+from b3_selic_pre.infrastructure.persistence.market_bridge_signature import (
+    directory_stamp,
+)
+from b3_selic_pre.infrastructure.persistence.market_bridge_signature import (
+    raw_signature as _raw_signature,
+)
 from b3_selic_pre.infrastructure.persistence.market_importer import (
     MarketImporter,
 )
+from b3_selic_pre.infrastructure.persistence.market_retention import (
+    cleanup_market_raw,
+)
+
+logger = logging.getLogger(__name__)
 
 
 def _cache_directory(
@@ -22,21 +33,6 @@ def _cache_directory(
     return Path(cache_dir) if cache_dir is not None else None
 
 
-def _raw_signature(raw_dir: Path) -> str:
-    if not raw_dir.exists():
-        return ""
-    entries: list[str] = []
-    for path in sorted(raw_dir.rglob("*.json")):
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        entries.append(
-            f"{path.relative_to(raw_dir)}|{stat.st_size}|{stat.st_mtime_ns}"
-        )
-    return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
-
-
 class MarketRepositoryBridge:
     """Lazy importer from raw cache plus repository access facade."""
 
@@ -47,9 +43,13 @@ class MarketRepositoryBridge:
         cache_dir: str | Path | None = None,
         importer: MarketImporter | None = None,
         lock_path: str | Path | None = None,
+        raw_ttl_days: Mapping[str, int] | None = None,
     ) -> None:
         """Store repository, raw cache and importer dependencies."""
         self.repository = repository
+        self.raw_ttl_days = (
+            dict(raw_ttl_days) if raw_ttl_days is not None else None
+        )
         self.cache_dir = _cache_directory(raw, cache_dir)
         self.raw_dir = (
             self.cache_dir / "raw" if self.cache_dir is not None else None
@@ -67,11 +67,23 @@ class MarketRepositoryBridge:
             else None
         )
         self._signature: str | None = None
+        self._cached_signature: str | None = None
+        self._signature_stamp: tuple[object, ...] | None = None
 
     def _current_signature(self: MarketRepositoryBridge) -> str:
         if self.raw_dir is None:
             return ""
-        return _raw_signature(self.raw_dir)
+        stamp = directory_stamp(self.raw_dir)
+        if (
+            self._cached_signature is not None
+            and stamp is not None
+            and stamp == self._signature_stamp
+        ):
+            return self._cached_signature
+        signature = _raw_signature(self.raw_dir)
+        self._cached_signature = signature
+        self._signature_stamp = stamp
+        return signature
 
     def _resolve_repository(
         self: MarketRepositoryBridge,
@@ -86,6 +98,8 @@ class MarketRepositoryBridge:
                 else None
             )
             self._signature = None
+            self._cached_signature = None
+            self._signature_stamp = None
         return selected
 
     def ensure_ready(
@@ -114,6 +128,8 @@ class MarketRepositoryBridge:
     def invalidate(self: MarketRepositoryBridge) -> None:
         """Force the next ``ensure_ready`` to inspect the raw cache again."""
         self._signature = None
+        self._cached_signature = None
+        self._signature_stamp = None
 
     def import_all(
         self: MarketRepositoryBridge,
@@ -130,6 +146,18 @@ class MarketRepositoryBridge:
         )
         with lock:
             result = self.importer.import_all()
+            if self.raw_dir is not None:
+                try:
+                    cleanup_market_raw(
+                        self.raw_dir,
+                        selected,
+                        ttl_overrides=self.raw_ttl_days,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Falha no housekeeping do bruto de mercado: %s",
+                        exc,
+                    )
         self._signature = self._current_signature()
         return {key: bool(value) for key, value in result.items()}
 

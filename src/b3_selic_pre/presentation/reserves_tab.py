@@ -23,7 +23,6 @@ from b3_selic_pre.application.reserves.payloads import (
 from b3_selic_pre.application.reserves.series import (
     incremental_start,
     merge_points,
-    points_hash,
     retained_points,
     shift_months,
     snapshot_hash,
@@ -61,9 +60,6 @@ class ReservesTabController:
 
     def _raw(self: ReservesTabController) -> object:
         return self.services.raw  # type: ignore[attr-defined]
-
-    def _precompute(self: ReservesTabController) -> object:
-        return self.services.precompute  # type: ignore[attr-defined]
 
     def _source(self: ReservesTabController) -> object:
         return self.services.source  # type: ignore[attr-defined]
@@ -176,20 +172,8 @@ class ReservesTabController:
             self._window(self._today(), meses_janela("12m"))
         )
 
-    def load_precomputed_only(
-        self: ReservesTabController,
-    ) -> dict[str, Any] | None:
-        """Read only the artifact matching the current snapshot hash."""
-        points = self.snapshot_points()
-        if not points:
-            return None
-        return self._precompute().read_artifact(self._key(points))
-
     def load_cache_only(self: ReservesTabController) -> dict[str, Any]:
-        """Load the artifact or compute the payload from cache, offline."""
-        artifact = self.load_precomputed_only()
-        if artifact is not None:
-            return artifact
+        """Build the payload from the repository, offline, without artifacts."""
         points = self.snapshot_points()
         if not points:
             return self._empty()
@@ -242,38 +226,6 @@ class ReservesTabController:
             )
         return retained
 
-    def _store_artifact(
-        self: ReservesTabController,
-        payload: dict[str, Any],
-        retained: list[MarketQuote],
-        latest: str,
-    ) -> None:
-        key = str(payload["hash"])
-        signatures = {RESERVES_SOURCE: points_hash(retained)}
-        try:
-            self._precompute().update_if_changed(
-                key,
-                signatures,
-                latest,
-                lambda: payload,
-            )
-        except Exception as exc:
-            log_exception_once(
-                logger,
-                exc,
-                "Falha no pré-cálculo das Reservas Internacionais",
-            )
-            return
-        try:
-            self._precompute().housekeeping(latest)
-        except Exception as exc:
-            log_exception_once(
-                logger,
-                exc,
-                "Falha no housekeeping das Reservas Internacionais",
-            )
-            return
-
     def _import_repository(
         self: ReservesTabController, errors: list[str]
     ) -> None:
@@ -308,11 +260,7 @@ class ReservesTabController:
                 result["erro_persistencia"] = persistence_errors[0]
             return result
         self._import_repository(persistence_errors)
-        payload = self._build_payload(retained, "Fontes de mercado")
-        self._store_artifact(payload, retained, retained[-1].data)
-        artifact = self._precompute().read_artifact(str(payload["hash"]))
-        result = artifact if artifact is not None else payload
-        result = dict(result)
+        result = self._build_payload(retained, "Fontes de mercado")
         result["erros_fontes"] = errors
         result["erros_persistencia"] = persistence_errors
         if persistence_errors:

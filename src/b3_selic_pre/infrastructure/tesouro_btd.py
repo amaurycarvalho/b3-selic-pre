@@ -15,6 +15,9 @@ from b3_selic_pre.infrastructure.tesouro_btd_types import (
 )
 from b3_selic_pre.infrastructure.tesouro_btd_xlsx import parse_btd_xlsx
 from b3_selic_pre.infrastructure.tesouro_importer import TesouroImporter
+from b3_selic_pre.infrastructure.tesouro_retention import (
+    cleanup_tesouro_raw,
+)
 
 
 def _now() -> datetime:
@@ -65,11 +68,31 @@ class TesouroBtdClient:
         stored = repo.metadata("estoque-btd")
         return stored.as_dict() if stored is not None else {}
 
+    def _repo_matches_raw(self: TesouroBtdClient) -> bool:
+        if self._repository is None or not self._repo_has_data():
+            return False
+        try:
+            raw = self._cache.path.read_bytes()
+        except OSError:
+            return False
+        metadata = self._repository.metadata("estoque-btd")  # type: ignore[attr-defined]
+        digest = (
+            getattr(metadata, "import_sha256", None)
+            if metadata is not None
+            else None
+        )
+        return (
+            isinstance(digest, str)
+            and digest == hashlib.sha256(raw).hexdigest()
+        )
+
     def _cached_entry(
         self: TesouroBtdClient, cached: BtdCacheEntry
     ) -> BtdCacheEntry:
         if self._repository is None:
             return cached
+        if self._repo_matches_raw():
+            return self._repo_entry(cached.metadata)
         raw_pair = self._cache.read_raw()
         if raw_pair is not None and self._importer is not None:
             raw_bytes, entry = raw_pair
@@ -85,6 +108,8 @@ class TesouroBtdClient:
 
     def read_cached(self: TesouroBtdClient) -> BtdCacheEntry | None:
         """Return the normalized overlay without touching the network."""
+        if self._repo_matches_raw():
+            return self._repo_entry(self._repo_metadata())
         cached = self._cache.read()
         if cached is not None:
             return self._cached_entry(cached)
@@ -106,7 +131,14 @@ class TesouroBtdClient:
         records = tuple(parse_btd_xlsx(data))
         metadata = self._metadata(edition, data)
         self._cache.save(records, metadata)
-        return self._after_save(records, metadata)
+        result = self._after_save(records, metadata)
+        try:
+            cleanup_tesouro_raw(
+                self._cache.cache_dir, self._repository
+            )
+        except Exception:
+            pass
+        return result
 
     def _after_save(
         self: TesouroBtdClient,

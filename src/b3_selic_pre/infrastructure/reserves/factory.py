@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 from b3_selic_pre.application.reserves.config import ReservesConfig
-from b3_selic_pre.infrastructure.market.precompute_cache import (
-    MarketPrecomputeCache,
-)
 from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
 from b3_selic_pre.infrastructure.persistence.database import Database
 from b3_selic_pre.infrastructure.persistence.market_bridge import (
@@ -24,8 +22,6 @@ from b3_selic_pre.infrastructure.persistence.market_importer import (
 )
 from b3_selic_pre.infrastructure.reserves.adapter import BcbReservesClient
 
-RESERVES_NAMESPACE = "reservas"
-
 
 @dataclass
 class ReservesServices:
@@ -34,7 +30,6 @@ class ReservesServices:
     config: ReservesConfig
     source: object
     raw: MarketRawCache
-    precompute: MarketPrecomputeCache
     calendar: object | None = None
     repository: object | None = None
     importer: MarketImporter | None = None
@@ -47,19 +42,16 @@ def build_reserves_services(
     *,
     source: object | None = None,
     raw: MarketRawCache | None = None,
-    precompute: MarketPrecomputeCache | None = None,
     calendar: object | None = None,
     repository: object | None = None,
     database: Database | None = None,
+    raw_ttl_days: Mapping[str, int] | None = None,
 ) -> ReservesServices:
     """Build reserves services, allowing fake adapters for tests."""
     reserves_config = config or ReservesConfig()
     raw_cache = raw or MarketRawCache(cache_dir, calendar=calendar)
-    precompute_cache = precompute or MarketPrecomputeCache(
-        cache_dir, namespace=RESERVES_NAMESPACE
-    )
     selected_dir = resolve_test_cache_dir(
-        cache_dir, raw, precompute
+        cache_dir, raw, None
     )
     repo = select_market_repository(
         repository, database, selected_dir
@@ -70,12 +62,12 @@ def build_reserves_services(
         raw_cache,
         importer=importer,
         lock_path=isolated_market_lock(selected_dir),
+        raw_ttl_days=raw_ttl_days,
     )
     return ReservesServices(
         config=reserves_config,
         source=source if source is not None else BcbReservesClient(),
         raw=raw_cache,
-        precompute=precompute_cache,
         calendar=calendar,
         repository=repo,
         importer=importer,
@@ -84,7 +76,6 @@ def build_reserves_services(
 
 
 __all__ = [
-    "RESERVES_NAMESPACE",
     "ReservesServices",
     "build_reserves_services",
 ]

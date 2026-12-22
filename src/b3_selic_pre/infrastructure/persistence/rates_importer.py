@@ -4,39 +4,29 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
-from dataclasses import dataclass
-from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from b3_selic_pre.application.errors import (
-    PersistenceError,
-    PersistenceValidationError,
+from b3_selic_pre.application.errors import PersistenceError
+from b3_selic_pre.infrastructure.persistence.rate_codec import require_iso_date
+from b3_selic_pre.infrastructure.persistence.rates_cache_entries import (
+    RateCacheEntry as _RateCacheEntry,
 )
-from b3_selic_pre.domain.models import RateRecord
-from b3_selic_pre.infrastructure.cache_payload import (
-    is_valid_entry,
-    load_payload,
+from b3_selic_pre.infrastructure.persistence.rates_cache_entries import (
+    load_entry as _load_entry,
 )
-from b3_selic_pre.infrastructure.persistence.rate_codec import (
-    RATE_SOURCES,
-    require_iso_date,
+from b3_selic_pre.infrastructure.persistence.rates_cache_entries import (
+    rate_cache_files,
 )
-from b3_selic_pre.infrastructure.persistence.rate_validation import (
-    validate_curve,
+from b3_selic_pre.infrastructure.persistence.raw_retention import (
+    DOMAIN_RATES,
+    RawRetentionStore,
+    database_of,
+    file_sha256,
 )
 
 if TYPE_CHECKING:
     from b3_selic_pre.infrastructure.disk_cache import DiskCache
-
-
-@dataclass(frozen=True)
-class _RateCacheEntry:
-    date: str
-    records: list[RateRecord]
-    source: str
-    cached_at: str
-    ttl_minutes: int | None
 
 
 def _cache_directory(
@@ -49,97 +39,6 @@ def _cache_directory(
     from b3_selic_pre.infrastructure.disk_cache import DiskCache
 
     return DiskCache().cache_dir
-
-
-def rate_cache_files(cache_dir: Path) -> list[Path]:
-    """Return dated JSON files in deterministic order."""
-    if not cache_dir.exists():
-        return []
-    files: list[Path] = []
-    for path in sorted(cache_dir.glob("*.json")):
-        try:
-            parsed = date.fromisoformat(path.stem)
-        except ValueError:
-            continue
-        if parsed.isoformat() == path.stem:
-            files.append(path)
-    return files
-
-
-def _valid_cached_at(value: object) -> str | None:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    text = value.strip()
-    try:
-        datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    return text
-
-
-def _valid_ttl(value: object) -> int | None | bool:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        return True
-    return value
-
-
-def _parse_records(data: dict) -> list[RateRecord] | None:
-    raw_records = data.get("records")
-    if not isinstance(raw_records, list) or not raw_records:
-        return None
-    records: list[RateRecord] = []
-    for raw in raw_records:
-        if not isinstance(raw, dict):
-            return None
-        day252 = raw.get("day252")
-        day360 = raw.get("day360")
-        rate = raw.get("rate")
-        if isinstance(day252, bool) or not isinstance(day252, int):
-            return None
-        if isinstance(day360, bool) or not isinstance(day360, int):
-            return None
-        if not isinstance(rate, str):
-            return None
-        records.append(RateRecord(day252=day252, day360=day360, rate=rate))
-    return records
-
-
-def _load_entry(path: Path) -> _RateCacheEntry | None:
-    data = load_payload(path, read_only=True)
-    if data is None or not is_valid_entry(data):
-        return None
-    cached_at = _valid_cached_at(data.get("cached_at"))
-    source = data.get("source")
-    if cached_at is None:
-        return None
-    if not isinstance(source, str) or source not in RATE_SOURCES:
-        return None
-    ttl_raw = data.get("ttl_minutes")
-    ttl = _valid_ttl(ttl_raw)
-    if ttl is True:
-        return None
-    records = _parse_records(data)
-    if records is None:
-        return None
-    try:
-        validate_curve(
-            path.stem,
-            records,
-            source=source,
-            fetched_at=cached_at,
-            ttl_minutes=ttl,
-        )
-    except PersistenceValidationError:
-        return None
-    return _RateCacheEntry(
-        date=path.stem,
-        records=records,
-        source=source,
-        cached_at=cached_at,
-        ttl_minutes=ttl,
-    )
 
 
 class RateHistoryImporter:
@@ -165,8 +64,33 @@ class RateHistoryImporter:
         """Read one raw file as a valid entry without modifying it."""
         return _load_entry(path)
 
+    def retention_store(self: RateHistoryImporter) -> RawRetentionStore | None:
+        """Return the verification store when the repository exposes one."""
+        database = database_of(self._repository)
+        if database is None:
+            return None
+        return RawRetentionStore(database)
+
+    def _already_verified(self: RateHistoryImporter, path: Path) -> bool:
+        store = self.retention_store()
+        if store is None:
+            return False
+        state = store.get(DOMAIN_RATES, path.stem)
+        if state is None:
+            return False
+        digest = file_sha256(path)
+        if digest is None or digest != state.verified_hash:
+            return False
+        try:
+            existing = self._repository.read_curve(path.stem)  # type: ignore[attr-defined]
+        except (AttributeError, TypeError):
+            return False
+        return existing is not None
+
     def import_file(self: RateHistoryImporter, path: Path) -> bool:
         """Import one raw cache file when it is complete and valid."""
+        if self._already_verified(path):
+            return False
         entry = _load_entry(path)
         if entry is None:
             return False
@@ -177,11 +101,12 @@ class RateHistoryImporter:
             fetched_at=entry.cached_at,
             ttl_minutes=entry.ttl_minutes,
         )
+        store = self.retention_store()
+        if store is not None:
+            store.record_file(DOMAIN_RATES, entry.date, path)
         return True
 
-    def import_date(
-        self: RateHistoryImporter, date_str: str
-    ) -> bool:
+    def import_date(self: RateHistoryImporter, date_str: str) -> bool:
         """Import one dated raw cache file when valid."""
         normalized = require_iso_date(date_str, "reference_date")
         return self.import_file(self.cache_dir / f"{normalized}.json")

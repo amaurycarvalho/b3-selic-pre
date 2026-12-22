@@ -8,12 +8,27 @@ from datetime import date, timedelta
 WEEKEND_DAYS = frozenset({5, 6})
 
 
+HOLIDAY_CATEGORIES = frozenset({"ANBIMA", "B3"})
+_B3_RECESS_DATES = frozenset({(12, 24), (12, 31)})
+
+
 @dataclass(frozen=True)
 class Holiday:
     """Um feriado em uma data específica."""
 
     date: date
     name: str
+    category: str = "ANBIMA"
+
+    def __post_init__(self: Holiday) -> None:
+        """Validate the holiday origin category."""
+        if self.category not in HOLIDAY_CATEGORIES:
+            raise ValueError(f"Categoria de feriado inválida: {self.category!r}.")
+
+
+def infer_category(day: date) -> str:
+    """Infer the category of a legacy holiday by its known B3 recess date."""
+    return "B3" if (day.month, day.day) in _B3_RECESS_DATES else "ANBIMA"
 
 
 @dataclass(frozen=True)

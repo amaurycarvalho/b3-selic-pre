@@ -8,9 +8,10 @@ uniforme de séries de mercado (`market_series`), as observações exatas
 de importação incremental (`market_import_state`), além do histórico de taxas
 SELIC Pré (`b3_selic_rates`), importados do cache bruto e consultados por
 repositório. Os CSVs/JSON de aquisição continuam no cache em arquivo, inclusive
-`rates/*.json` como auditoria e fallback; os snapshots JSON analíticos legados do
-Tesouro não são mais gravados pelo caminho padrão e os artefatos pré-calculados
-de mercado permanecem nesta fase.
+`rates/*.json` como auditoria e fallback por TTL; os snapshots JSON analíticos
+legados do Tesouro foram removidos do caminho padrão e da suíte, assim como os
+artefatos derivados/pré-calculados de reservas e M2; o artefato pré-calculado de
+mercado permanece com justificativa de desempenho medida abaixo.
 
 ## Estrutura de diretórios
 
@@ -34,8 +35,11 @@ Diretórios relacionados:
 <XDG_CACHE_HOME>/b3-selic-pre/
   rates/                     # cache bruto/das taxas da B3
   tesouro/                   # CSV e metadados brutos do Tesouro
-  market/                    # cache bruto e pré-cálculos de mercado
-  calendar/                  # feriados por ano
+  market/raw/                # brutos de mercado/reservas/M2/Focus por fonte/data
+  market/precomputed/        # artefato pré-calculado de mercado (justificado)
+  market/reservas/           # diretórios legados ignorados (podem ser removidos)
+  market/m2/                 # diretórios legados ignorados (podem ser removidos)
+  calendar/holidays/         # JSON legado de feriados (TTL pós-migração)
 ```
 
 ## O que fica no SQLite e o que permanece em arquivos
@@ -46,9 +50,11 @@ Diretórios relacionados:
   analíticas derivadas por consulta; séries de mercado (`market_series`,
   `market_observations`), expectativas Focus (`focus_expectations`) e estado
   incremental (`market_import_state`); histórico de taxas SELIC Pré
-  (`b3_selic_rates`). O schema é versionado por `PRAGMA user_version`; as
-  migrações 1, 2 e 3 são aditivas e o banco é criado de forma lazy na primeira
-  operação que precisar de persistência.
+  (`b3_selic_rates`); calendário de feriados (`holiday_years`, `holidays`,
+  `idx_holidays_year`) e estado do cache bruto verificado (`raw_cache_state`).
+  O schema é versionado por `PRAGMA user_version`; as migrações 1, 2, 3 e 4 são
+  aditivas e o banco é criado de forma lazy na primeira operação que precisar
+  de persistência.
 - **Arquivos**: os CSV/JSON de aquisição do Tesouro (CKAN e BTD normalizado)
   permanecem fora do banco em `$XDG_CACHE_HOME/b3-selic-pre/tesouro/`, assim
   como settings em `~/.config/b3-selic-pre/settings.json` e logs. Nenhum
@@ -95,7 +101,9 @@ pendentes são aplicadas, em ordem, dentro de uma transação:
 - A inicialização é idempotente e suporta GUI e CLI concorrentes sem estado
   parcialmente migrado.
 - A migration 3 (`b3_selic_rates`) é aditiva e não destrutiva; reaplicar as
-  migrações mantém `user_version = 3` e preserva os dados existentes.
+  migrações mantém `user_version = 4` e preserva os dados existentes.
+- A migration 4 cria `holiday_years`, `holidays`, o índice `idx_holidays_year`
+  e a tabela de apoio `raw_cache_state`, também de forma aditiva.
 
 ## Backup, restauração e recuperação
 
@@ -135,6 +143,44 @@ Recuperação:
    disponíveis para repopular os dados nas fases de migração.
 3. Nunca descarte o banco corrompido antes de copiar o arquivo e registrar o
    erro; a aplicação não faz descarte automático.
+
+## Retenção por domínio e housekeeping dos dados brutos
+
+O SQLite é a fonte durável; os arquivos brutos de aquisição são auditoria e
+fallback temporário. O histórico normalizado permanece sem exclusão automática,
+exceto pela janela explícita de três anos do calendário. Um arquivo bruto só é
+removido quando: (1) a persistência foi verificada (hash/linhas presentes no
+SQLite), (2) o TTL de graça contado da verificação venceu, (3) o lock do domínio
+foi obtido, e (4) o arquivo não mudou desde a verificação nem está corrompido ou
+fora do padrão. Leituras somente cache nunca removem, renomeiam nem alteram
+arquivos.
+
+| Domínio | Arquivo bruto | TTL de graça |
+| --- | --- | --- |
+| SELIC Pré | `rates/*.json` | 30 dias pós-verificação (configurável por `max_age_days`) |
+| Mercado | `market/raw/<fonte>/<data>.json` | 30 dias pós-verificação |
+| Reservas | `market/raw/bcb_sgs_13621/snapshot.json` | 30 dias pós-verificação |
+| M2 / snapshots mensais | `market/raw/bcb_sgs_27810|27842/snapshot.json` | 90 dias pós-verificação |
+| Focus | `market/raw/bcb_focus/focus.json` | 30 dias pós-verificação |
+| Tesouro / BTD | CSVs, metadados e `estoque-btd.json` | 30 dias pós-importação verificada |
+| Calendário | `calendar/holidays/*.json` | 30 dias pós-migração verificada |
+
+O carimbo de verificação fica em `raw_cache_state(domain, key, verified_at,
+verified_hash)`, preservando o primeiro instante de verificação enquanto o hash
+do arquivo não mudar. Cada domínio executa a limpeza sob seu lock (taxas,
+mercado e Tesouro têm locks dedicados; o calendário usa o lock do calendário) e
+ignora silenciosamente arquivos modificados, corrompidos, não verificados ou
+fora do padrão. Falha de persistência ou hash divergente preserva o bruto e os
+dados anteriores.
+
+As pontes repository-first (`RateHistoryBridge`, `MarketRepositoryBridge` e
+`TesouroRepositoryBridge`) tratam a ausência do bruto expirado como estado
+normal: o SQLite continua respondendo sem rede e sem esvaziar o repositório,
+nenhum arquivo é recriado e a leitura somente cache não acessa a rede. Após o
+TTL, a recuperação de um banco perdido depende do backup SQLite; a reconstrução
+pelos arquivos brutos não está mais disponível. O backup não bloqueia a
+limpeza; a documentação e os testes de backup/restauração registram essa
+dependência.
 
 ## Representação decimal e escalas
 
@@ -258,6 +304,40 @@ permanecem no banco. A invalidação é por hash da origem: vendas afetam
 demanda/fluxo, recompra afeta fluxo e estoque/BTD afetam estoque. O caminho
 padrão da GUI/CLI não grava novos snapshots JSON analíticos; os snapshots
 legados permanecem apenas como referência de contrato e testes de equivalência.
+
+## Schema de feriados (migration 4)
+
+A migration 4 cria o repositório SQLite do calendário:
+
+- `holiday_years(year INTEGER PRIMARY KEY, source, source_url, fetched_at,
+  ttl_seconds, published CHECK (published IN (0,1)))`: metadados anuais, TTL
+  por recência, cache negativo de ano futuro não publicado e estado de
+  publicação.
+- `holidays(date PRIMARY KEY, year REFERENCES holiday_years(year) ON DELETE
+  CASCADE, name, category CHECK (category IN ('ANBIMA','B3')))`: feriados por
+  data com a origem de cada item; o índice `idx_holidays_year` atende a
+  listagem/leitura do ano.
+- `raw_cache_state(domain, key, verified_at, verified_hash, PRIMARY KEY
+  (domain, key))`: carimbo de verificação usado pelo housekeeping dos arquivos
+  brutos.
+
+`SqliteHolidayRepository` (`infrastructure/persistence/repositories/
+calendar_repository.py`) implementa `HolidayRepository`: anos passados
+publicados são imutáveis, ano corrente/futuro usa TTL curto, ano futuro não
+publicado usa cache negativo, leituras somente cache não alteram banco nem
+arquivos, escritas são atômicas sob o lock dedicado do calendário e o
+housekeeping remove anos fora de `[ano_corrente - 3, ano_corrente + 1]`
+preservando o ano corrente. O parser ANBIMA extrai feriados como `ANBIMA` e
+injeta os recessos de 24/12 e 31/12 como `B3`; CLI, MCP, view-model e
+exportações propagam a categoria por item.
+
+A importação lazy do JSON legado (`calendar/holidays/{ano}.json`) é read-only
+para os arquivos, valida `schema_version`, infere os recessos B3 conhecidos e
+não sobrescreve anos já persistidos nem grava anos parciais de arquivos
+inválidos. Sem cache persistido e com falha da ANBIMA, o calendário cai para a
+regra de fim de semana e expõe `calendario_indisponivel`; com cache anterior,
+reutiliza-o como `defasado`. O JSON legado só pode ser removido após a migração
+verificada e o TTL de graça de 30 dias (ver housekeeping de brutos).
 
 ## Schema do histórico de taxas SELIC Pré (migration 3)
 
@@ -385,9 +465,12 @@ escrever no cache, os JSONs por data (`bcb_sgs_1`, `b3_bdi`, `dol_front`,
 transação e arquivos brutos permanecem intactos. O hash consolidado por fonte é
 comparado com `market_import_state.content_hash`; fonte inalterada não é
 reimportada, conteúdo alterado faz upsert incremental e observações históricas
-nunca são apagadas nesta fase. As retenções atuais do cache bruto (3 anos para
-mercado/reservas, 12 anos para M2) e os artefatos pré-calculados continuam como
-antes.
+nunca são apagadas nesta fase. O histórico normalizado é preservado no SQLite; o cache bruto segue o TTL de
+graça pós-verificação (30 dias; 90 dias para M2 e snapshots mensais) e pode ser
+removido pelo housekeeping sob lock sem esvaziar nem recriar o repositório. Os
+artefatos derivados de reservas e M2 foram removidos: o payload é construído a
+partir das consultas ao repositório. O artefato pré-calculado de mercado foi
+mantido apenas com justificativa de desempenho (ver benchmark abaixo).
 
 `MarketRepositoryBridge` (`infrastructure/persistence/market_bridge.py`) é a
 ponte repository-first: reconstrução lazy a partir do cache bruto quando o
@@ -402,12 +485,87 @@ publicação mais recente por ano/estatística.
 
 O caminho de escrita do refresh (mercado, reservas e M2) grava primeiro o cache
 bruto validado e depois importa no repositório em transações curtas sob
-`ActionLock` (`BEGIN IMMEDIATE`), mantendo o pré-cálculo e os artefatos
-derivados como estão. Falha de persistência é `PersistenceError` (distinta de
+`ActionLock` (`BEGIN IMMEDIATE`); apenas o artefato pré-calculado de mercado é
+mantido como cache derivado justificado, enquanto reservas e M2 são calculados
+diretamente do repositório. Falha de persistência é `PersistenceError` (distinta de
 `CommunicationError` e de erro de fonte), reverte a transação, preserva os dados
 anteriores e o cache bruto, não rebaixa o resultado da aquisição e é reportada
 pelo resultado do refresh (`erros_persistencia`/`erro_persistencia`) e em log.
 Leitores usam WAL e enxergam dados consistentes; escritores são serializados.
+
+## Revisão de artefatos derivados e benchmark (2026-12-22)
+
+O inventário de derivados avaliou `MarketPrecomputeCache` (`derived/` e
+`precomputed/`) para mercado, reservas e M2 em cópia temporária dos dados locais,
+comparando o payload com artefato versus repository-only (medianas de 7
+execuções, mesma máquina, relógio fixo):
+
+| Payload | Com artefato | Repository-only | Regressão | Decisão |
+| --- | --- | --- | --- | --- |
+| Mercado (Dólar/Ouro) | 10,38 ms | 1.248,13 ms | +1.237,75 ms (+11.920%) | manter artefato `precomputed/` |
+| Reservas Internacionais | 222,64 ms | 228,19 ms | +5,54 ms (+2,5%) | remover artefato; payload do repositório |
+| M2 | 409,22 ms | 408,30 ms | -0,91 ms (-0,2%) | remover artefato; payload do repositório |
+
+Critério do design: manter somente quando os valores/formas forem equivalentes e
+a regressão de carga ultrapassar o limite tolerável (`<= 10%` ou `<= 100 ms`).
+A equivalência dos payloads foi verificada removendo apenas `gerado_em`. O
+artefato de mercado é mantido porque a carga repository-only excede em muito o
+critério; seu `derived/` duplicado foi removido e apenas `precomputed/` permanece.
+Reservas e M2 não gravam nem leem artefatos no caminho padrão; diretórios
+legados remanescentes são ignorados e podem ser removidos pelo housekeeping de
+pré-cálculo. Os caches/snapshots analíticos legados do Tesouro
+(`TesouroAnalyticsCache`, `TesouroSeriesCache` e o adaptador legado de
+`TesouroPrecompute`) foram removidos; `RepositoryTesouroSeriesProvider` e
+`TesouroRepositoryPrecompute` continuam sendo o caminho único.
+
+## Benchmark de desempenho e índices (2026-12-22)
+
+Matriz executada em cópia temporária dos caches locais (`~/.cache/b3-selic-pre`,
+`~/.local/share`), processo Python separado, sem alterar os dados do usuário:
+
+| Operação | Medição |
+| --- | --- |
+| Inicialização lazy (migrações 1–4 em banco vazio) | 64,2 ms |
+| Importação `rates/*.json` (62 arquivos válidos) | 3,60 s |
+| SELIC Pré: listar datas + ler curva + última data | 13,9 ms |
+| Tesouro: importação completa (CSV + BTD) | 21,15 s |
+| Tesouro: carga das séries estoque / apetite / visão geral | 1,22 / 7,06 / 4,45 ms |
+| Mercado: importação completa (datas, snapshots, Focus) | 16,67 s |
+| Mercado: payload com artefato pré-calculado | 7,68 ms (repository-only: 1.248 ms, ver acima) |
+| Reservas: payload repository-only | 25,05 ms |
+| M2: payload repository-only | 12,55 ms |
+| Pico de memória (tracemalloc): payload de mercado / séries Tesouro | 100,5 / 48,8 KB |
+| Calendário: importação lazy do JSON legado (1 ano) | 0,026 s |
+| Banco consolidado / WAL / SHM | 21,82 MB / 0 MB / 0 MB |
+| Backup via `Connection.backup()` + `integrity_check` | 21,82 MB em 2,32 s |
+
+As sub-abas do Tesouro (estoque, demanda, fluxo e visão geral) carregam em
+milissegundos; o custo dominante da primeira carga é a importação dos CSVs/BTD
+para o SQLite, não a agregação em Python. Por isso não foi adotada agregação SQL
+com `SUM` escalado nesta consolidação, preservando o cálculo `Decimal` e as
+regras financeiras atuais com equivalência verificada pela suíte existente.
+
+Conexões por payload (contagem instrumentada): mercado 7, reservas 1, M2 2.
+Como o custo observado dos payloads repository-only é de milissegundos e o
+mercado usa artefato justificado, não houve redução adicional de roundtrips
+nesta fase; assinaturas de cache bruto passaram a ser reutilizadas sem percorrer
+todos os arquivos em leituras repetidas e o parse de CSV/JSON é evitado quando o
+hash e os registros já coincidem no SQLite.
+
+Avaliação dos índices candidatos sobre cópia do banco de produção (sem criar
+índices na aplicação):
+
+| Candidato | Medição antes | Medição com índice | Decisão |
+| --- | --- | --- | --- |
+| `market_observations(source_key)` isolado | 0,10 ms (`EXISTS`, tabela com ~1.900 linhas) | 0,03 ms | não criar: sem consulta de produção filtrando só por fonte e ganho irrelevante |
+| `b3_selic_rates(day_252)` / `(day_360)` | 0,041 ms (tabela com ~274 linhas) | 0,037 ms | não criar: sem consumidor de produção fora de contrato/testes |
+| `focus_expectations` | 0,16 ms; PK já faz `SEARCH` por `indicator` | — | não criar: tabela pequena (~15 linhas) e consulta já usa o índice primário |
+
+Nenhuma migração adicional (versão 5+) foi necessária; os índices atuais
+(`idx_treasury_sales_date`, `idx_treasury_redemption*_date`,
+`idx_treasury_inventory_month(source, mes)`, PK de `market_observations`,
+PK de `b3_selic_rates` e PK de `focus_expectations`) atendem as consultas
+medidas.
 
 ## Limites e segurança
 
@@ -509,12 +667,36 @@ apenas com o cache bruto. O MCP continua recebendo serviços já montados pelos
 composition roots, agora incluindo os repositórios do Tesouro, de mercado e de
 taxas.
 
+## Testes e desenvolvimento local
+
+Os testes headless cobrem migrações, repositórios, retenção/housekeeping,
+backup/restauração, corrupção, rollback e concorrência sem tocar os dados do
+usuário. Fluxo mínimo para mudanças de persistência/consolidação:
+
+```bash
+make lint
+make complexity
+.venv/bin/python3 -m pytest tests/test_persistence_migrations.py \
+  tests/test_persistence_backup.py tests/test_persistence_concurrency.py \
+  tests/test_persistence_integration.py tests/test_raw_retention.py \
+  tests/test_architecture.py tests/test_ui_test_budget.py
+make test  # contratos compartilhados / suíte completa
+```
+
+Para desenvolvimento local, `make install` prepara o `.venv/`; a CLI/GUI pode
+ser executada com `.venv/bin/python3 -m b3_selic_pre`. Ao testar migrações,
+housekeeping ou restauração de forma destrutiva, aponte `XDG_DATA_HOME` e
+`XDG_CACHE_HOME` para um diretório temporário (ou use as cópias temporárias dos
+testes) e nunca rode limpeza destrutiva sobre os dados do usuário sem backup
+válido. O diagnóstico SQLite está disponível por `b3-selic-pre diagnostico`.
+
 ## Fora de escopo e limitações
 
 - Sem endurecimento de permissões de arquivo (`chmod`/ACL); o risco residual em
   ambientes multiusuário com `umask` permissivo é assumido.
 - Sem testes executando o binário PyInstaller; o SQLite empacotado pode variar
   por SO/build e o diagnóstico registra capacidade/limites efetivos.
-- Sem remoção física de caches derivados legados (fase 5), remoção automática
-  de snapshots JSON antigos, migração destrutiva automática, ORM, novas
-  dependências ou atualização/recompilação do SQLite.
+- Os diretórios legados de snapshots analíticos do Tesouro (`tesouro/analytics/`)
+  e derivados antigos de reservas/M2 são ignorados e podem ser removidos
+  manualmente após a migração verificada; não há migração destrutiva
+  automática, ORM, novas dependências nem atualização/recompilação do SQLite.

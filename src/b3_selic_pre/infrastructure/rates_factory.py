@@ -138,7 +138,7 @@ def build_rates_services(
     client_factory: Callable[..., CachedB3Client] | None = None,
     calendar: object | None = None,
     ttl_minutes: int = 360,
-    max_age_days: int = 365,
+    max_age_days: int = 30,
     lock_path: str | Path | None = None,
 ) -> RatesServices:
     """Build rate services allowing injected adapters for tests."""

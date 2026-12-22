@@ -333,3 +333,51 @@ def test_evolution_tudo_uses_repository_dates_equivalently(tmp_path):
             "2026-06-17", "Tudo", sampling, all_rates
         )
         assert via_client == direct
+
+
+def test_history_survives_raw_expiration_and_read_does_not_delete(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_RATES,
+        RawRetentionStore,
+    )
+
+    services, repo, cache_dir = _make(tmp_path)
+    DiskCache(cache_dir).put(
+        "2026-06-10", _records("14,00"), source="GetDownloadFile"
+    )
+    assert services.bridge.ensure_ready()
+    database = repo.database
+    store = RawRetentionStore(database)
+    state = store.get(DOMAIN_RATES, "2026-06-10")
+    assert state is not None
+    old = (datetime.now(UTC) - timedelta(days=31)).isoformat()
+    store.record(
+        DOMAIN_RATES, "2026-06-10", state.verified_hash, verified_at=old
+    )
+    with mock.patch(
+        "b3_selic_pre.infrastructure.cached_client.b3_client"
+    ) as mock_b3:
+        assert services.client.read_cached_rates(["2026-06-10"]) == {
+            "2026-06-10": _records("14,00")
+        }
+        mock_b3.fetch_rates_for_date.assert_not_called()
+    raw_path = cache_dir / "2026-06-10.json"
+    assert raw_path.exists()
+
+    removed = DiskCache(cache_dir).housekeeping(
+        max_age_days=30, repository=repo
+    )
+    assert removed == ["2026-06-10"]
+    assert not raw_path.exists()
+    with mock.patch(
+        "b3_selic_pre.infrastructure.cached_client.b3_client"
+    ) as mock_b3:
+        assert services.client.fetch_rates_for_date("2026-06-10") == _records(
+            "14,00"
+        )
+        mock_b3.fetch_rates_for_date.assert_not_called()
+    assert not raw_path.exists()
+    saved = repo.read_curve("2026-06-10")
+    assert saved is not None
+    assert saved.records == _records("14,00")
+

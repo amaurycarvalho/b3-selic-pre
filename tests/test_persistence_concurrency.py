@@ -113,3 +113,69 @@ def test_concurrent_writers_serialize_and_readers_see_consistent_data(
     with database.connection() as connection:
         count = connection.execute("SELECT COUNT(*) FROM items").fetchone()[0]
     assert count == total_writers * per_writer
+
+
+def test_concurrent_readers_and_writers_across_all_domains(tmp_path):
+    from tests.persistence_all_domains import (
+        assert_all_domains,
+        seed_all_domains,
+    )
+    from b3_selic_pre.application.market.ports import MarketObservation
+    from b3_selic_pre.infrastructure.persistence.repositories import (
+        SqliteMarketRepository,
+        SqliteRateRepository,
+    )
+    from decimal import Decimal
+
+    database = Database(tmp_path / "all-domains.db")
+    seed_all_domains(database)
+    barrier = __import__("threading").Barrier(3)
+
+    def write() -> None:
+        barrier.wait()
+        market = SqliteMarketRepository(database)
+        rates = SqliteRateRepository(database)
+        for index in range(5):
+            market.write_observations(
+                [
+                    MarketObservation(
+                        "usd_brl",
+                        f"2026-11-{index + 1:02d}",
+                        "bcb_sgs_1",
+                        Decimal("5.4000"),
+                        "BRL/USD",
+                        "oficial",
+                        "2026-11-01T12:00:00+00:00",
+                    )
+                ]
+            )
+            from b3_selic_pre.domain.models import RateRecord
+            rates.replace_curve(
+                f"2026-11-{index + 1:02d}",
+                [RateRecord(day252=1, day360=3, rate="13,65")],
+                source="GetList",
+                fetched_at="2026-11-01T12:00:00+00:00",
+            )
+
+    def read() -> None:
+        barrier.wait()
+        market = SqliteMarketRepository(database)
+        for _ in range(5):
+            rows = market.read_observations("usd_brl")
+            assert rows
+            assert market.read_focus_expectations()
+            with database.connection() as connection:
+                assert connection.execute(
+                    "SELECT COUNT(*) FROM holidays"
+                ).fetchone()[0] >= 2
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+        futures = [
+            executor.submit(write),
+            executor.submit(read),
+            executor.submit(read),
+        ]
+        for future in futures:
+            future.result()
+    assert_all_domains(database)
+    assert len(SqliteMarketRepository(database).read_observations("usd_brl")) == 6

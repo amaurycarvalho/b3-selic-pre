@@ -126,22 +126,29 @@ sem `float`, opções defensivas/limites e diagnóstico pela CLI
   `data_base()` segue a política XDG por plataforma (`$XDG_DATA_HOME` ou
   `~/.local/share` no Linux, `%LOCALAPPDATA%` no Windows,
   `~/Library/Application Support` no macOS). Backups em
-  `<data_base>/b3-selic-pre/database/backups/`.
-- **O que fica em arquivos**: os caches brutos continuam em
-  `$XDG_CACHE_HOME/b3-selic-pre/` (`rates/`, `tesouro/`, `market/`,
-  `calendar/`), fora do banco, junto com settings e logs. Nenhum dado bruto é
-  armazenado no SQLite; as migrações 1–3 são aditivas e a inicialização é
-  lazy/migrada no primeiro uso. O histórico de taxas SELIC Pré fica em
-  `b3_selic_rates`, importado lazy do cache bruto válido (`rates/*.json`) sem
-  modificar os arquivos; o cache bruto permanece como auditoria e fallback, e as
-  curvas persistidas sobrevivem ao housekeeping.
+  `<data_base>/b3-selic-pre/database/backups/` via `Connection.backup()`;
+  restauração valida o backup e preserva o banco atual como `.pre-restore`.
+- **SQLite (durável)**: Tesouro Direto, séries de mercado/Focus, reservas, M2,
+  histórico SELIC Pré (`b3_selic_rates`), feriados (`holiday_years`, `holidays`)
+  e carimbo do cache bruto (`raw_cache_state`). As migrações 1–4 são aditivas e
+  a inicialização é lazy/migrada no primeiro uso; o histórico normalizado não é
+  apagado automaticamente (exceto a janela de três anos do calendário).
+- **Arquivos**: os caches brutos ficam em `$XDG_CACHE_HOME/b3-selic-pre/`
+  (`rates/`, `tesouro/`, `market/raw/`, `calendar/`), fora do banco, junto com
+  o artefato pré-calculado de mercado (`market/precomputed/`), settings e logs.
+  Após a persistência verificada, os brutos têm TTL de graça de 30 dias (90
+  dias para M2 e snapshots mensais) e podem ser removidos pelo housekeeping sob
+  lock; após expirar, a recuperação depende do SQLite/backup. Reservas e M2 não
+  usam artefatos derivados; o caminho padrão do Tesouro não grava nem lê
+  snapshots analíticos JSON legados.
 - **Portas e repositórios**: serviços de aplicação dependem de contratos
   `Protocol` em `src/b3_selic_pre/application/<domínio>/ports.py`; adaptadores
   ficam em `src/b3_selic_pre/infrastructure/persistence/repositories/` e são
   injetados pelas fábricas (`PersistenceFactory` e `build_*_services`, que
   aceitam `repository=...`). SQL e `sqlite3` não aparecem em `application`.
-  Tesouro Direto, mercado/Focus e taxas SELIC Pré são lidos repository-first por
-  GUI, CLI e MCP, com fallback para os caches brutos válidos.
+  Tesouro Direto, mercado/Focus, reservas, M2, taxas SELIC Pré e feriados são
+  lidos repository-first por GUI, CLI e MCP, com fallback para os caches brutos
+  válidos.
 
 Detalhes de conexão/transação, migrações, backup/recuperação, escalas decimais,
 limites/segurança e diagnóstico estão em

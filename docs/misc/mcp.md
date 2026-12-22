@@ -537,9 +537,7 @@ $XDG_CACHE_HOME/b3-selic-pre/tesouro/vencimentos.metadata.json
 $XDG_CACHE_HOME/b3-selic-pre/tesouro/estoque.csv
 $XDG_CACHE_HOME/b3-selic-pre/tesouro/estoque.metadata.json
 $XDG_CACHE_HOME/b3-selic-pre/market/raw/<fonte>/AAAA-MM-DD.json
-$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/<hash>/artifact.json
-$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/reservas/<hash>/artifact.json
-$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/m2/<hash>/artifact.json
+$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/<hash>/artifact.json  # mercado
 $XDG_CACHE_HOME/b3-selic-pre/market/manifest.json
 $XDG_CACHE_HOME/b3-selic-pre/calendar/holidays/AAAA.json
 $XDG_CONFIG_HOME/b3-selic-pre/settings.json          # data_referencia

@@ -28,6 +28,9 @@ from b3_selic_pre.infrastructure.persistence.decimal_codec import (
 )
 from b3_selic_pre.infrastructure.tesouro_btd_cache import TesouroBtdCache
 from b3_selic_pre.infrastructure.tesouro_cache import TesouroCache
+from b3_selic_pre.infrastructure.tesouro_retention import (
+    record_tesouro_verification,
+)
 
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 _BTD_VALUE_SCALE = 2
@@ -139,6 +142,13 @@ class TesouroImporter:
     def _btd_cache(self: TesouroImporter) -> TesouroBtdCache:
         return TesouroBtdCache(self._cache_dir)
 
+    def _record_verification(
+        self: TesouroImporter, key: str, digest: str
+    ) -> None:
+        record_tesouro_verification(
+            self._repository, self._cache_dir, key, digest
+        )
+
     def _unchanged(self: TesouroImporter, key: str, digest: str) -> bool:
         metadata = self._repository.metadata(key)  # type: ignore[attr-defined]
         if metadata is None or metadata.import_sha256 != digest:
@@ -221,13 +231,14 @@ class TesouroImporter:
             raise TesouroDataError(
                 f"Origem do Tesouro inválida: {source_key!r}."
             )
+        digest = _sha256(raw_bytes)
+        if self._unchanged(source_key, digest):
+            self._record_verification(source_key, digest)
+            return False
         if source_key == "estoque-btd":
             records = _normalize_btd_records(  # type: ignore[arg-type]
                 records
             )
-        digest = _sha256(raw_bytes)
-        if self._unchanged(source_key, digest):
-            return False
         first, last = _records_range(source_key, records)
         metadata = self._build_metadata(
             source_key,
@@ -237,7 +248,10 @@ class TesouroImporter:
             first,
             last,
         )
-        return self._dispatch(source_key, records, metadata)
+        changed = self._dispatch(source_key, records, metadata)
+        if changed:
+            self._record_verification(source_key, digest)
+        return changed
 
     def import_resource(self: TesouroImporter, key: str) -> bool:
         """Import one CSV source from raw cache, without network."""
@@ -247,6 +261,7 @@ class TesouroImporter:
         raw_bytes, raw_metadata = cached
         digest = _sha256(raw_bytes)
         if self._unchanged(key, digest):
+            self._record_verification(key, digest)
             return False
         records = self._parse_resource(key, raw_bytes)
         return self.replace_parsed(
@@ -270,6 +285,7 @@ class TesouroImporter:
         raw_bytes, entry = cached
         digest = _sha256(raw_bytes)
         if self._unchanged("estoque-btd", digest):
+            self._record_verification("estoque-btd", digest)
             return False
         return self.replace_parsed(
             "estoque-btd",

@@ -114,6 +114,60 @@ def test_unknown_newer_database_version_is_rejected(tmp_path):
         apply_migrations(database, (Migration(1, ()),))
 
 
+def test_default_migrations_create_holiday_schema(tmp_path):
+    database = Database(tmp_path / "db.sqlite")
+    assert database.initialize() == 4
+    with database.connection() as connection:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+        indexes = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='index'"
+            )
+        }
+        connection.execute(
+            "INSERT INTO holiday_years "
+            "(year, source, source_url, fetched_at, ttl_seconds, published) "
+            "VALUES (2026, 'ANBIMA', 'url', '2026-01-01T00:00:00+00:00', "
+            "86400, 1)"
+        )
+        connection.execute(
+            "INSERT INTO holidays (date, year, name, category) "
+            "VALUES ('2026-12-24', 2026, 'Vespera de Natal', 'B3')"
+        )
+        row = connection.execute(
+            "SELECT date, year, name, category FROM holidays"
+        ).fetchone()
+    assert {"holiday_years", "holidays", "raw_cache_state"} <= tables
+    assert "idx_holidays_year" in indexes
+    assert tuple(row) == (
+        "2026-12-24",
+        2026,
+        "Vespera de Natal",
+        "B3",
+    )
+
+
+def test_holiday_category_constraint_rejects_unknown(tmp_path):
+    database = Database(tmp_path / "db.sqlite")
+    database.initialize()
+    with pytest.raises(Exception):
+        with database.connection() as connection:
+            connection.execute(
+                "INSERT INTO holiday_years "
+                "(year, source, published) VALUES (2026, 'ANBIMA', 1)"
+            )
+            connection.execute(
+                "INSERT INTO holidays (date, year, name, category) "
+                "VALUES ('2026-01-01', 2026, 'X', 'OUTRO')"
+            )
+
+
 def test_concurrent_initializers_are_idempotent(tmp_path):
     path = tmp_path / "db.sqlite"
     migrations = (

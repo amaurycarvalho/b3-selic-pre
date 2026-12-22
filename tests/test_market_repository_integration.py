@@ -402,3 +402,58 @@ def test_factories_mount_lazy_repository_and_bridge_by_default(tmp_path):
         assert services.bridge is not None
         assert services.importer is not None
         assert not (tmp_path / dirname / "b3-selic-pre.db").exists()
+
+
+def test_market_bridge_reuses_signature_and_detects_real_changes(
+    tmp_path, monkeypatch
+):
+    from b3_selic_pre.domain.market import UNIDADE_USD, ATIVO_USD
+    from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
+    import b3_selic_pre.infrastructure.persistence.market_bridge as mb
+
+    raw = MarketRawCache(tmp_path)
+    quote = MarketQuote(
+        "2026-10-30",
+        ATIVO_USD,
+        5.4,
+        UNIDADE_USD,
+        "BCB SGS 1",
+        "oficial",
+        "2026-10-30T12:00:00+00:00",
+    )
+    raw.write_quote("bcb_sgs_1", quote)
+    services = build_market_services(
+        tmp_path, sgs=object(), focus=object(), b3=object(), gold=object()
+    )
+    bridge = services.bridge
+    calls = []
+    real = mb._raw_signature
+
+    def counted(raw_dir):
+        calls.append(1)
+        return real(raw_dir)
+
+    monkeypatch.setattr(mb, "_raw_signature", counted)
+    assert bridge.ensure_ready(services.repository) is True
+    assert calls == [1]
+    assert bridge.ensure_ready(services.repository) is True
+    assert calls == [1]
+
+    raw.write_quote(
+        "bcb_sgs_1",
+        MarketQuote(
+            "2026-10-31",
+            ATIVO_USD,
+            5.5,
+            UNIDADE_USD,
+            "BCB SGS 1",
+            "oficial",
+            "2026-10-31T12:00:00+00:00",
+        ),
+    )
+    assert bridge.ensure_ready(services.repository) is True
+    assert calls == [1, 1]
+    assert [
+        item.reference_date
+        for item in services.repository.read_observations("usd_brl")
+    ] == ["2026-10-30", "2026-10-31"]

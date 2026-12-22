@@ -130,44 +130,42 @@ Para fontes com retenção, o hash SHALL considerar apenas a janela retida. A gr
 
 ### Requirement: Housekeeping de três anos
 
-O sistema SHALL remover do cache de mercado os dados brutos e derivados
-anteriores à retenção definida para o namespace da fonte, com padrão de três
-anos e contagem a partir da maior data disponível. Um namespace PODE declarar
-retenção própria, como o `m2` com doze anos.
-
-O hash do pré-cálculo SHALL considerar apenas a janela retida, para que a
-remoção de dados expirados não invalide o artefato. Arquivos corrompidos ou fora
-do padrão de data NÃO SHALL interromper o housekeeping.
+O housekeeping de mercado SHALL remover arquivos brutos já persistidos no SQLite
+após um TTL de graça pós-verificação: 30 dias por padrão e 90 dias para M2 e
+snapshots mensais. O TTL SHALL ser configurável por domínio/namespace e contado a
+partir da persistência verificada/última atualização verificada. Arquivos não
+verificados, recentes, corrompidos ou fora do padrão NÃO SHALL ser removidos, e o
+histórico normalizado no SQLite SHALL permanecer.
 
 #### Scenario: Dado antigo removido
-
-- **WHEN** um dado tem mais tempo que a retenção do seu namespace em relação à
-  maior data disponível
+- **WHEN** um arquivo bruto foi persistido com sucesso, os dados conferem e o TTL de graça passou
 - **THEN** ele SHALL ser removido do cache
+- **THEN** os dados normalizados continuam no SQLite
 
 #### Scenario: Dado dentro da retenção
-
-- **WHEN** um dado está dentro da retenção do seu namespace
+- **WHEN** um arquivo bruto está dentro do TTL de graça
 - **THEN** ele SHALL ser preservado
 
 #### Scenario: Namespace com retenção própria
-
-- **WHEN** o namespace `m2` tem retenção de doze anos
-- **THEN** um dado de cinco anos SHALL ser preservado
-- **THEN** um dado de treze anos SHALL ser removido
+- **WHEN** o namespace `m2` usa o TTL de 90 dias
+- **THEN** dados recentes dentro da janela são preservados
+- **THEN** dados verificados além da janela são removidos
 
 #### Scenario: Referência é a maior data
-
 - **WHEN** o housekeeping é executado
-- **THEN** o corte SHALL usar a maior data disponível, não o relógio local
+- **THEN** o corte usa o maior instante de persistência/atualização verificada disponível, não o relógio local
+- **THEN** um arquivo histórico recém-migrado não é removido imediatamente
 
 #### Scenario: Limpeza não invalida o pré-cálculo
+- **WHEN** apenas arquivos brutos fora da janela retida são removidos
+- **THEN** o hash canônico dos dados normalizados SHALL permanecer igual
+- **THEN** um derivado mantido por justificativa não é invalidado
 
-- **WHEN** apenas dados fora da janela retida são removidos
-- **THEN** o hash canônico SHALL permanecer igual
+#### Scenario: Limpeza não apaga o repositório
+- **WHEN** apenas arquivos brutos expirados são removidos
+- **THEN** observações e expectativas Focus permanecem no SQLite
 
 #### Scenario: Arquivo corrompido
-
 - **WHEN** um arquivo não segue o padrão de data ou está corrompido
 - **THEN** ele SHALL ser ignorado sem interromper a limpeza
 
@@ -232,8 +230,13 @@ O sistema SHALL comparar a maior data disponível do artefato de mercado com o �
 - **THEN** o sistema SHALL usar apenas a regra de fim de semana
 - **THEN** SHALL expor o estado `calendario_indisponivel`
 
-### Requirement:### Requirement: Cache bruto preservado com repositório normalizado
-O sistema SHALL manter o cache bruto de mercado por fonte como origem de auditoria e reconstrução no diretório de cache, gravando também as observações normalizadas no repositório local; falha de persistência SHALL NOT apagar o cache bruto, e os artefatos derivados pré-calculados SHALL permanecer até que equivalência e desempenho de consultas SQL sejam comprovados.
+### Requirement: ### Requirement: Cache bruto preservado com repositório normalizado
+
+O sistema SHALL manter o cache bruto de mercado por fonte como origem de
+auditoria e reconstrução enquanto dentro do TTL de graça, gravando também as
+observações normalizadas no repositório local; falha de persistência SHALL NOT
+apagar o cache bruto, e após a verificação o bruto PODE expirar sem esvaziar o
+SQLite.
 
 #### Scenario: Cache bruto permanece após atualização
 - **WHEN** uma fonte de mercado é atualizada
@@ -245,10 +248,38 @@ O sistema SHALL manter o cache bruto de mercado por fonte como origem de auditor
 - **THEN** o arquivo bruto válido permanece no cache
 
 #### Scenario: Reconstrução a partir do cache bruto
-- **WHEN** o repositório está vazio ou desatualizado e há cache bruto válido
+- **WHEN** o repositório está vazio ou desatualizado e há cache bruto válido dentro do TTL
 - **THEN** as observações são reconstruídas sem rede a partir do cache bruto
 
 #### Scenario: Derivados permanecem nesta fase
 - **WHEN** a atualização conclui o pré-cálculo
-- **THEN** os artefatos derivados continuam sendo gravados como antes
-- **THEN** a remoção ou migração definitiva fica para a fase de consolidação, mediante equivalência e desempenho comprovados
+- **THEN** artefatos derivados continuam sendo gravados somente se a medição comprovar benefício de desempenho e a equivalência com o caminho SQL
+- **THEN** sem essa comprovação eles são removidos e o payload é construído pelo repositório
+
+#### Scenario: Repositório opera sem cache bruto expirado
+- **WHEN** o cache bruto já expirou e o repositório contém as observações
+- **THEN** as leituras usam o SQLite sem rede
+- **THEN** a ausência do bruto não esvazia nem invalida o repositório
+
+### Requirement: Revisão de artefatos derivados de mercado
+
+O sistema SHALL revisar os artefatos derivados (`derived`/`precomputed` de
+mercado, reservas e M2) frente às consultas ao repositório SQLite. Artefatos não
+justificados por desempenho mensurável SHALL ser removidos, sem manter duas
+representações persistentes do mesmo dado. A revisão SHALL preservar seleção de
+fontes, unidades, métodos, defasagem e formatos de saída.
+
+#### Scenario: Remoção com equivalência e desempenho
+- **WHEN** o payload construído a partir do SQLite for equivalente e a carga não regredir de forma relevante
+- **THEN** o artefato derivado correspondente é removido do fluxo de leitura e escrita
+- **THEN** a carga seguinte é construída a partir do repositório
+
+#### Scenario: Manutenção justificada
+- **WHEN** o benchmark comprovar ganho relevante para um artefato
+- **THEN** o artefato pode ser mantido
+- **THEN** a justificativa e a medição são registradas na documentação
+
+#### Scenario: Falha no derivado não perde dados
+- **WHEN** a gravação ou leitura de um artefato derivado falha
+- **THEN** os dados do repositório e o cache bruto válido permanecem intactos
+- **THEN** a operação principal não é interrompida

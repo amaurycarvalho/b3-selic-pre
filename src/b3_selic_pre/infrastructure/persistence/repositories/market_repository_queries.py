@@ -26,6 +26,22 @@ from b3_selic_pre.infrastructure.persistence.repositories.market_repository_rows
     state_from_row,
 )
 
+_MAX_TEXT = "\U0010ffff"
+_MIN_YEAR = -9223372036854775807
+_MAX_YEAR = 9223372036854775807
+
+
+def _text_bounds(value: str | None) -> tuple[str, str]:
+    if value is None:
+        return "", _MAX_TEXT
+    return value, value
+
+
+def _year_bounds(value: int | None) -> tuple[int, int]:
+    if value is None:
+        return _MIN_YEAR, _MAX_YEAR
+    return value, value
+
 
 class MarketQueryMixin:
     """Read-only queries and availability checks over market tables."""
@@ -62,6 +78,20 @@ class MarketQueryMixin:
             ).fetchone()
         return bool(row and row[0])
 
+    @staticmethod
+    def _date_bounds(
+        inicio: str | None,
+        fim: str | None,
+        reference_date: str | None,
+    ) -> tuple[str, str] | None:
+        start = inicio if inicio is not None else ""
+        end = fim if fim is not None else "9999-12-31"
+        if reference_date is not None:
+            if reference_date < start or reference_date > end:
+                return None
+            return reference_date, reference_date
+        return start, end
+
     def _observation_rows(
         self: MarketQueryMixin,
         connection: sqlite3.Connection,
@@ -71,25 +101,24 @@ class MarketQueryMixin:
         fim: str | None,
         reference_date: str | None,
     ) -> list[tuple[object, ...]]:
+        bounds = self._date_bounds(inicio, fim, reference_date)
+        if bounds is None:
+            return []
+        start, end = bounds
+        source_start, source_end = _text_bounds(source_key)
         return connection.execute(
             "SELECT series_id, reference_date, source_key, value_scaled, "
             "unit, method, fetched_at FROM market_observations "
             "WHERE series_id = ? "
-            "AND (? IS NULL OR source_key = ?) "
-            "AND (? IS NULL OR reference_date >= ?) "
-            "AND (? IS NULL OR reference_date <= ?) "
-            "AND (? IS NULL OR reference_date = ?) "
+            "AND reference_date >= ? AND reference_date <= ? "
+            "AND source_key >= ? AND source_key <= ? "
             "ORDER BY reference_date ASC, source_key ASC",
             (
                 series_id,
-                source_key,
-                source_key,
-                inicio,
-                inicio,
-                fim,
-                fim,
-                reference_date,
-                reference_date,
+                start,
+                end,
+                source_start,
+                source_end,
             ),
         ).fetchall()
 
@@ -183,11 +212,26 @@ class MarketQueryMixin:
         source_key: str | None = None,
         fim: str | None = None,
     ) -> MarketObservation | None:
-        """Read the newest observation for a series."""
-        rows = self.read_observations(
-            series_id, source_key=source_key, fim=fim
+        """Read the newest observation with ``LIMIT 1`` in the database."""
+        scale = self._validate_read_filters(
+            series_id, source_key, None, fim, None
         )
-        return rows[-1] if rows else None
+        end = fim if fim is not None else "9999-12-31"
+        source_start, source_end = _text_bounds(source_key)
+        with translate_errors(
+            "ler última observação de mercado"
+        ), self.connection() as connection:  # type: ignore[attr-defined]
+            row = connection.execute(
+                "SELECT series_id, reference_date, source_key, "
+                "value_scaled, unit, method, fetched_at "
+                "FROM market_observations "
+                "WHERE series_id = ? "
+                "AND reference_date >= ? AND reference_date <= ? "
+                "AND source_key >= ? AND source_key <= ? "
+                "ORDER BY reference_date DESC, source_key DESC LIMIT 1",
+                (series_id, "", end, source_start, source_end),
+            ).fetchone()
+        return observation_from_row(tuple(row), scale) if row else None
 
     def read_reserves(
         self: MarketQueryMixin,
@@ -259,25 +303,29 @@ class MarketQueryMixin:
         statistic: str | None,
         source_key: str | None,
     ) -> list[tuple[object, ...]]:
+        indicator_start, indicator_end = _text_bounds(indicator)
+        year_start, year_end = _year_bounds(reference_year)
+        statistic_start, statistic_end = _text_bounds(statistic)
+        source_start, source_end = _text_bounds(source_key)
         return connection.execute(
             "SELECT indicator, reference_year, publication_date, "
             "statistic, source_key, value_text, fetched_at "
             "FROM focus_expectations "
-            "WHERE (? IS NULL OR indicator = ?) "
-            "AND (? IS NULL OR reference_year = ?) "
-            "AND (? IS NULL OR statistic = ?) "
-            "AND (? IS NULL OR source_key = ?) "
+            "WHERE indicator >= ? AND indicator <= ? "
+            "AND reference_year >= ? AND reference_year <= ? "
+            "AND statistic >= ? AND statistic <= ? "
+            "AND source_key >= ? AND source_key <= ? "
             "ORDER BY indicator ASC, reference_year ASC, "
             "statistic ASC, publication_date ASC, source_key ASC",
             (
-                indicator,
-                indicator,
-                reference_year,
-                reference_year,
-                statistic,
-                statistic,
-                source_key,
-                source_key,
+                indicator_start,
+                indicator_end,
+                year_start,
+                year_end,
+                statistic_start,
+                statistic_end,
+                source_start,
+                source_end,
             ),
         ).fetchall()
 

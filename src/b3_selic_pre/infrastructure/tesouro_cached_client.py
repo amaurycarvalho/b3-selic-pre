@@ -38,6 +38,9 @@ from b3_selic_pre.infrastructure.tesouro_importer import TesouroImporter
 from b3_selic_pre.infrastructure.tesouro_repository_bridge import (
     TesouroRepositoryBridge,
 )
+from b3_selic_pre.infrastructure.tesouro_retention import (
+    cleanup_tesouro_raw,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +78,16 @@ class TesouroDiretoClient(TesouroRepositoryBridge):
         """Expose the injected repository, when present."""
         return self._repository
 
+    def _cleanup_raw(self: TesouroDiretoClient) -> None:
+        try:
+            cleanup_tesouro_raw(
+                self._cache.cache_dir, self._repository
+            )
+        except Exception as exc:
+            logger.warning(
+                "Falha no housekeeping do bruto do Tesouro: %s", exc
+            )
+
     def _resource_cache(self: TesouroDiretoClient, key: str) -> TesouroCache:
         return TesouroCache(
             self._cache.cache_dir,
@@ -91,7 +104,9 @@ class TesouroDiretoClient(TesouroRepositoryBridge):
         ensure_calendar(self._cache)
         cached = self._cache.read()
         if cached is not None and not force and self._cache.is_fresh(cached[1]):
-            return self._cached_sales_result(cached, source_callback)
+            result = self._cached_sales_result(cached, source_callback)
+            self._cleanup_raw()
+            return result
         resource = self._source.discover()
         download = self._source.download(
             resource,
@@ -104,9 +119,11 @@ class TesouroDiretoClient(TesouroRepositoryBridge):
                     "Tesouro respondeu 304 sem cache local disponível."
                 )
             metadata = self._cache.update_checked_at(cached[1], _now())
-            return self._cached_sales_result(
+            result = self._cached_sales_result(
                 (cached[0], metadata), source_callback
             )
+            self._cleanup_raw()
+            return result
         if download.data is None:
             raise CommunicationError("Download do Tesouro sem conteúdo.")
         sales = parse_vendas(download.data)
@@ -117,6 +134,7 @@ class TesouroDiretoClient(TesouroRepositoryBridge):
         )
         if source_callback:
             source_callback("Tesouro Transparente")
+        self._cleanup_raw()
         return records, metadata, "Tesouro Transparente"
 
     def _cached_sales_result(
@@ -126,6 +144,14 @@ class TesouroDiretoClient(TesouroRepositoryBridge):
     ) -> tuple[list[VendaTesouroDireto], dict[str, object], str]:
         if self._repository is None:
             return from_cache(cached, source_callback)
+        if self._repo_matches("vendas", cached[0]):
+            if source_callback:
+                source_callback("Cache")
+            return (
+                self._repo_records("vendas"),
+                cached[1],
+                "cache",
+            )
         sales = parse_vendas(cached[0])
         records = self._resolved(
             "vendas", list(sales), cached[0], cached[1]
@@ -175,6 +201,7 @@ class TesouroDiretoClient(TesouroRepositoryBridge):
             source_callback(
                 "Tesouro Transparente" if downloaded else "Cache"
             )
+        self._cleanup_raw()
         return records, combine_metadata(metadata), (
             "Tesouro Transparente" if downloaded else "cache"
         )
@@ -199,6 +226,7 @@ class TesouroDiretoClient(TesouroRepositoryBridge):
             source_callback(
                 "Tesouro Transparente" if origem != "cache" else "Cache"
             )
+        self._cleanup_raw()
         return records, metadata, origem
 
     def _fetch_one(
@@ -212,6 +240,12 @@ class TesouroDiretoClient(TesouroRepositoryBridge):
         key = cache.spec.key
         cached = cache.read()
         if cached is not None and not force and cache.is_fresh(cached[1]):
+            if self._repo_matches(key, cached[0]):
+                return (
+                    self._repo_records(key),
+                    cached[1],
+                    "cache",
+                )
             parsed = parser(cached[0])
             records = self._resolved(
                 key, parsed, cached[0], cached[1]
@@ -228,6 +262,12 @@ class TesouroDiretoClient(TesouroRepositoryBridge):
                     "Tesouro respondeu 304 sem cache local disponível."
                 )
             metadata = cache.update_checked_at(cached[1], _now())
+            if self._repo_matches(key, cached[0]):
+                return (
+                    self._repo_records(key),
+                    metadata,
+                    "cache",
+                )
             parsed = parser(cached[0])
             records = self._resolved(
                 key, parsed, cached[0], metadata

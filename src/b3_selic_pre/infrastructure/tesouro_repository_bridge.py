@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from typing import Any
 
@@ -42,6 +43,24 @@ class TesouroRepositoryBridge(TesouroCachePresenceMixin):
         if key == "estoque":
             return list(repo.read_inventory_ckan())
         return list(repo.read_resgates(tipo_resgate=key))
+
+    def _repo_matches(
+        self: TesouroRepositoryBridge, key: str, raw_bytes: bytes
+    ) -> bool:
+        if self._repository is None or not self._repo_has(key):
+            return False
+        metadata_getter = getattr(self._repository, "metadata", None)
+        if not callable(metadata_getter):
+            return False
+        stored = metadata_getter(key)
+        digest = (
+            getattr(stored, "import_sha256", None)
+            if stored is not None
+            else None
+        )
+        if not isinstance(digest, str):
+            return False
+        return digest == hashlib.sha256(raw_bytes).hexdigest()
 
     def _repo_has(self: TesouroRepositoryBridge, key: str) -> bool:
         repo: Any = self._repository
@@ -105,6 +124,12 @@ class TesouroRepositoryBridge(TesouroCachePresenceMixin):
                 return None
             return parse_vendas(cached[0]), cached[1], "cache"
         if cached is not None:
+            if self._repo_matches("vendas", cached[0]):
+                return (
+                    self._repo_records("vendas"),
+                    cached[1],
+                    "cache",
+                )
             sales = parse_vendas(cached[0])
             records = self._resolved(
                 "vendas", list(sales), cached[0], cached[1]
@@ -138,6 +163,12 @@ class TesouroRepositoryBridge(TesouroCachePresenceMixin):
                 return None
             return parser(cached[0]), cached[1], "cache"
         if cached is not None:
+            if self._repo_matches(key, cached[0]):
+                return (
+                    self._repo_records(key),
+                    cached[1],
+                    "cache",
+                )
             parsed = parser(cached[0])
             records = self._resolved(
                 key, parsed, cached[0], cached[1]
@@ -161,6 +192,10 @@ class TesouroRepositoryBridge(TesouroCachePresenceMixin):
             cached = self._resource_cache(key).read()
             if cached is None:
                 self._read_resgate_repo_only(key, records, metadata)
+                continue
+            if self._repo_matches(key, cached[0]):
+                records.extend(self._repo_records(key))  # type: ignore[arg-type]
+                metadata[key] = cached[1]
                 continue
             try:
                 parsed = parse_resgates(cached[0], key)

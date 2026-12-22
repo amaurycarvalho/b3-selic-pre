@@ -70,8 +70,8 @@ def _focus(
 
 def test_migration_2_is_additive_idempotent_and_creates_market_schema(tmp_path):
     database = _db(tmp_path)
-    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 3
-    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 3
+    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 4
+    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 4
     with database.connection() as connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         tables = {
@@ -106,7 +106,7 @@ def test_migration_2_is_additive_idempotent_and_creates_market_schema(tmp_path):
         "focus_expectations",
         "market_import_state",
     } <= tables
-    assert version == 3
+    assert version == 4
 
 
 def test_catalog_is_upserted_and_sources_are_validated(tmp_path):
@@ -304,3 +304,59 @@ def test_repository_errors_are_persistence_errors(tmp_path):
     repo = SqliteMarketRepository(Database(blocker / "market.db"))
     with pytest.raises(PersistenceError):
         repo.read_observations("usd_brl")
+
+
+def test_latest_observation_uses_limit_and_preserves_source_tiebreak(
+    tmp_path,
+):
+    repo = _repo(tmp_path)
+    repo.write_observations(
+        [
+            _obs(day="2026-10-29", source="bcb_sgs_1"),
+            _obs(day="2026-10-30", source="b3_bdi", value="5.1"),
+            _obs(day="2026-10-30", source="bcb_sgs_1", value="5.2"),
+        ]
+    )
+
+    def fail(*args, **kwargs):
+        raise AssertionError("histórico completo não deve ser lido")
+
+    original = repo.read_observations
+    repo.read_observations = fail
+    try:
+        latest = repo.latest_observation("usd_brl")
+        bounded = repo.latest_observation("usd_brl", fim="2026-10-29")
+        filtered = repo.latest_observation(
+            "usd_brl", source_key="b3_bdi", fim="2026-10-30"
+        )
+    finally:
+        repo.read_observations = original
+    assert latest is not None
+    assert latest.reference_date == "2026-10-30"
+    assert latest.source_key == "bcb_sgs_1"
+    assert bounded is not None
+    assert bounded.reference_date == "2026-10-29"
+    assert filtered is not None
+    assert filtered.source_key == "b3_bdi"
+    assert filtered.reference_date == "2026-10-30"
+
+
+def test_observation_date_range_query_plan_uses_range_scan(tmp_path):
+    repo = _repo(tmp_path)
+    repo.write_observations(
+        [_obs(day=f"2026-10-{day:02d}") for day in range(1, 29)]
+    )
+    with repo.connection() as connection:
+        plan = connection.execute(
+            "EXPLAIN QUERY PLAN "
+            "SELECT series_id, reference_date, source_key, value_scaled, "
+            "unit, method, fetched_at FROM market_observations "
+            "WHERE series_id = ? "
+            "AND reference_date >= ? AND reference_date <= ? "
+            "AND source_key >= ? AND source_key <= ? "
+            "ORDER BY reference_date ASC, source_key ASC",
+            ("usd_brl", "2026-10-05", "2026-10-10", "", "\U0010ffff"),
+        ).fetchall()
+    details = " ".join(str(row[-1]) for row in plan)
+    assert "SEARCH" in details
+    assert "reference_date>=" in details or "reference_date>" in details

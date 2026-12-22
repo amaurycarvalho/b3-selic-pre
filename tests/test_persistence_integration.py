@@ -145,3 +145,63 @@ def test_persistence_documentation_matches_implementation():
         )
     cli_doc = (ROOT / "docs" / "misc" / "cli.md").read_text(encoding="utf-8")
     assert "diagnostico" in cli_doc
+
+
+def test_factories_calendar_uses_sqlite_repository_by_default(tmp_path):
+    services = build_calendar_services(cache_dir=tmp_path / "c")
+    assert services.repository is None
+    assert services.cache.__class__.__name__ == "SqliteHolidayRepository"
+    assert services.service.repository is services.cache
+
+
+def test_recovery_after_expired_raw_uses_sqlite_and_backup(tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from b3_selic_pre.domain.models import RateRecord
+    from b3_selic_pre.infrastructure.disk_cache import DiskCache
+    from b3_selic_pre.infrastructure.persistence.backup import (
+        backup_database,
+        restore_backup,
+    )
+    from b3_selic_pre.infrastructure.persistence.rates_importer import (
+        RateHistoryImporter,
+    )
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_RATES,
+        RawRetentionStore,
+    )
+    from b3_selic_pre.infrastructure.persistence.repositories import (
+        SqliteRateRepository,
+    )
+
+    database = Database(tmp_path / "b3-selic-pre.db")
+    cache_dir = tmp_path / "rates"
+    cache = DiskCache(cache_dir)
+    cache.put(
+        "2026-10-30",
+        [RateRecord(day252=1, day360=3, rate="13,65")],
+        source="GetList",
+    )
+    repo = SqliteRateRepository(database)
+    assert RateHistoryImporter(repo, cache_dir).import_all() == {
+        "2026-10-30": True
+    }
+    store = RawRetentionStore(database)
+    state = store.get(DOMAIN_RATES, "2026-10-30")
+    assert state is not None
+    old = (datetime.now(UTC) - timedelta(days=31)).isoformat()
+    store.record(DOMAIN_RATES, "2026-10-30", state.verified_hash, old)
+    raw_path = cache_dir / "2026-10-30.json"
+    assert cache.housekeeping(
+        max_age_days=30, repository=repo
+    ) == ["2026-10-30"]
+    assert not raw_path.exists()
+    backup = backup_database(database)
+    with database.connection() as connection:
+        connection.execute("DELETE FROM b3_selic_rates")
+    assert repo.read_curve("2026-10-30") is None
+    restore_backup(backup, database)
+    curve = repo.read_curve("2026-10-30")
+    assert curve is not None
+    assert curve.records[0].rate == "13,65"
+    assert not raw_path.exists()

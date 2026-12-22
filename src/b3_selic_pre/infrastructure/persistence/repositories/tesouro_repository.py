@@ -23,6 +23,9 @@ from b3_selic_pre.infrastructure.persistence.repositories.base import (
 from b3_selic_pre.infrastructure.persistence.repositories.tesouro_repository_queries import (
     TesouroQueryMixin,
 )
+from b3_selic_pre.infrastructure.persistence.repositories.tesouro_repository_reads import (
+    TesouroReadMixin,
+)
 from b3_selic_pre.infrastructure.persistence.repositories.tesouro_repository_rows import (
     inventory_btd_rows,
     inventory_ckan_rows,
@@ -32,7 +35,9 @@ from b3_selic_pre.infrastructure.persistence.repositories.tesouro_repository_row
 )
 
 
-class SqliteTesouroRepository(TesouroQueryMixin, SqliteRepository):
+class SqliteTesouroRepository(
+    TesouroQueryMixin, TesouroReadMixin, SqliteRepository
+):
     """SQLite adapter with static SQL and scaled decimals for Tesouro."""
 
     def __init__(

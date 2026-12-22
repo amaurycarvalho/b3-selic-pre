@@ -343,3 +343,152 @@ def test_btd_persistence_failure_preserves_raw_cache(tmp_path):
         client.refresh(force=True)
     assert cache.path.exists()
     assert cache.read() is not None
+
+
+def _backdate_tesouro_state(repository, keys, days=31):
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_TESOURO,
+        RawRetentionStore,
+    )
+
+    store = RawRetentionStore(repository.database)
+    old = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    for key in keys:
+        state = store.get(DOMAIN_TESOURO, key)
+        assert state is not None
+        store.record(
+            DOMAIN_TESOURO, key, state.verified_hash, verified_at=old
+        )
+    return store
+
+
+def test_tesouro_importer_records_verification_for_csv_and_metadata(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_TESOURO,
+        RawRetentionStore,
+    )
+
+    repo = _repo(tmp_path)
+    _seeded_cache(tmp_path)
+    importer = TesouroImporter(repo, str(tmp_path))
+    assert importer.import_resource("vendas") is True
+    store = RawRetentionStore(repo.database)
+    assert store.get(DOMAIN_TESOURO, "vendas:csv") is not None
+    assert store.get(DOMAIN_TESOURO, "vendas:metadata") is not None
+
+
+def test_tesouro_cleanup_after_ttl_preserves_repository_and_read_only(
+    tmp_path,
+):
+    from b3_selic_pre.infrastructure.tesouro_retention import (
+        cleanup_tesouro_raw,
+    )
+
+    repo = _repo(tmp_path)
+    cache = _seeded_cache(tmp_path)
+    importer = TesouroImporter(repo, str(tmp_path))
+    importer.import_resource("vendas")
+    _backdate_tesouro_state(
+        repo, ("vendas:csv", "vendas:metadata")
+    )
+    client = TesouroDiretoClient(
+        cache=cache, source=FakeSource(), repository=repo
+    )
+    assert client.read_cached_vendas() is not None
+    assert cache.csv_path.exists()
+    assert cache.metadata_path.exists()
+
+    removed = cleanup_tesouro_raw(tmp_path, repo)
+
+    assert str(cache.csv_path) in removed
+    assert not cache.csv_path.exists()
+    assert not cache.metadata_path.exists()
+    assert repo.has_sales() is True
+    assert len(repo.read_sales()) == 1
+
+
+def test_tesouro_cleanup_preserves_changed_or_unverified_raw_and_btd(
+    tmp_path,
+):
+    from b3_selic_pre.infrastructure.tesouro_retention import (
+        cleanup_tesouro_raw,
+    )
+
+    repo = _repo(tmp_path)
+    cache = _seeded_cache(tmp_path)
+    importer = TesouroImporter(repo, str(tmp_path))
+    importer.import_resource("vendas")
+    _backdate_tesouro_state(
+        repo, ("vendas:csv", "vendas:metadata")
+    )
+    cache.csv_path.write_bytes(VENDAS + b"\n")
+
+    removed = cleanup_tesouro_raw(tmp_path, repo)
+    assert str(cache.csv_path) not in removed
+    assert cache.csv_path.exists()
+    assert cache.metadata_path.exists()
+
+    fresh_repo = _repo(tmp_path / "fresh")
+    importer_fresh = TesouroImporter(fresh_repo, str(tmp_path))
+    # recompra was never imported and has no verification stamp
+    assert importer_fresh.import_resource("recompra") is True
+    recompra = TesouroCache(tmp_path, resource="recompra")
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_TESOURO,
+        RawRetentionStore,
+    )
+
+    store = RawRetentionStore(fresh_repo.database)
+    key = "recompra:csv"
+    state = store.get(DOMAIN_TESOURO, key)
+    assert state is not None
+    store.record(
+        DOMAIN_TESOURO,
+        key,
+        state.verified_hash,
+        verified_at=(datetime.now(UTC) - timedelta(days=31)).isoformat(),
+    )
+    recompra.csv_path.write_bytes(RECOMPRA + b"\n")
+    removed = cleanup_tesouro_raw(tmp_path, fresh_repo)
+    assert str(recompra.csv_path) not in removed
+    assert recompra.csv_path.exists()
+
+
+def test_btd_cleanup_after_ttl_preserves_repository(tmp_path):
+    from b3_selic_pre.infrastructure.tesouro_retention import (
+        cleanup_tesouro_raw,
+    )
+
+    repo = _repo(tmp_path)
+    cache = TesouroBtdCache(tmp_path)
+    cache.save(
+        (
+            EstoqueMensalTitulo(
+                "Tesouro Selic 2029", "2026-09", Decimal("120000000.00")
+            ),
+        ),
+        {
+            "reference_month": "2026-09",
+            "published_at": "2026-10-29",
+            "page_url": "p",
+            "attachment_url": "a",
+            "sha256": "a" * 64,
+            "size_bytes": 123,
+            "checked_at": NOW.isoformat(),
+        },
+    )
+    importer = TesouroImporter(repo, str(tmp_path))
+    assert importer.import_btd() is True
+    _backdate_tesouro_state(repo, ("estoque-btd",))
+    client = TesouroBtdClient(cache=cache, repository=repo)
+    assert client.read_cached() is not None
+    assert cache.path.exists()
+
+    removed = cleanup_tesouro_raw(tmp_path, repo)
+
+    assert str(cache.path) in removed
+    assert not cache.path.exists()
+    assert repo.has_inventory_btd() is True
+    assert repo.read_inventory_btd()[0].valor_estoque == Decimal(
+        "120000000.00"
+    )

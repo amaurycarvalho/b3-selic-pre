@@ -17,6 +17,8 @@ SUBCOMMANDS = (
     "reservas",
     "m2",
     "feriados",
+    "diagnostico",
+    "diagnostico-sqlite",
     "mcp",
     "gui",
     "criar-atalho",
@@ -391,6 +393,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--atualizar",
         action="store_true",
         help="Atualiza o calendário na ANBIMA antes de responder.",
+    )
+
+    subparsers.add_parser(
+        "diagnostico",
+        aliases=["diagnostico-sqlite"],
+        help="Exibe o diagnóstico da configuração SQLite em JSON.",
     )
 
     mcp = subparsers.add_parser(

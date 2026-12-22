@@ -24,6 +24,7 @@ class ReservesServices:
     raw: MarketRawCache
     precompute: MarketPrecomputeCache
     calendar: object | None = None
+    repository: object | None = None
 
 
 def build_reserves_services(
@@ -34,6 +35,7 @@ def build_reserves_services(
     raw: MarketRawCache | None = None,
     precompute: MarketPrecomputeCache | None = None,
     calendar: object | None = None,
+    repository: object | None = None,
 ) -> ReservesServices:
     """Build reserves services, allowing fake adapters for tests."""
     reserves_config = config or ReservesConfig()
@@ -47,6 +49,7 @@ def build_reserves_services(
         raw=raw_cache,
         precompute=precompute_cache,
         calendar=calendar,
+        repository=repository,
     )
 
 

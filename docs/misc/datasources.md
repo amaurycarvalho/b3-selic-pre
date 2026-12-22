@@ -11,6 +11,12 @@ externas são endpoints públicos da B3, do Tesouro Transparente, do Banco Centr
 (BCB SGS e Focus), da ANBIMA e do Yahoo Finance, acessados via `urllib.request`
 em `src/b3_selic_pre/infrastructure/`.
 
+A persistência local em SQLite, incluindo localização do banco, backup,
+recuperação, codec decimal e validação de entradas externas antes da gravação,
+está documentada em [docs/misc/persistence.md](persistence.md). Os arquivos
+brutos baixados das fontes acima continuam no cache
+`$XDG_CACHE_HOME/b3-selic-pre/`, fora do banco.
+
 | Fonte | Base URL | Uso | Autenticação |
 | --- | --- | --- | --- |
 | B3 `GetList` | `https://sistemaswebb3-derivativos.b3.com.br/` | Data corrente e fallback de datas passadas | Nenhuma |

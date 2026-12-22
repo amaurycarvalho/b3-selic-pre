@@ -32,6 +32,7 @@ class M2Services:
     raw: MarketRawCache
     precompute: MarketPrecomputeCache
     calendar: object | None = None
+    repository: object | None = None
 
 
 def build_m2_services(
@@ -43,6 +44,7 @@ def build_m2_services(
     raw: MarketRawCache | None = None,
     precompute: MarketPrecomputeCache | None = None,
     calendar: object | None = None,
+    repository: object | None = None,
 ) -> M2Services:
     """Build M2 services, allowing fake adapters for tests."""
     m2_config = config or M2Config()
@@ -71,6 +73,7 @@ def build_m2_services(
         raw=raw_cache,
         precompute=precompute_cache,
         calendar=calendar,
+        repository=repository,
     )
 
 

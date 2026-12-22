@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import shlex
 import sys
 import time
 from datetime import datetime
@@ -28,9 +27,14 @@ from b3_selic_pre.infrastructure.tesouro_cache import (
 from b3_selic_pre.infrastructure.tesouro_cached_client import (
     TesouroDiretoClient,
 )
-from b3_selic_pre.presentation import cli_commands, cli_parser
+from b3_selic_pre.presentation import cli_commands, cli_diagnostics, cli_parser
+from b3_selic_pre.presentation.cli_invocation import (
+    command_hint,
+    format_args,
+    format_argv,
+)
 from b3_selic_pre.presentation.logging_utils import (
-    communication_exit_code,
+    execution_exit_code,
     install_exception_hooks,
     log_invocation,
 )
@@ -70,32 +74,6 @@ def _exit_code(code: object) -> int:
     if isinstance(code, int):
         return code
     return 1
-
-
-def _command_hint(argv: list[str]) -> str:
-    if not argv:
-        return "gui"
-    first = argv[0]
-    if first in cli_parser.SUBCOMMANDS:
-        return first
-    if first in ("--help", "-h"):
-        return "help"
-    if first == "--version":
-        return "version"
-    return "desconhecido"
-
-
-def _format_argv(argv: list[str]) -> str:
-    return shlex.join(argv) if argv else "(nenhum)"
-
-
-def _format_args(args: argparse.Namespace) -> str:
-    pairs = []
-    for key, value in sorted(vars(args).items()):
-        if key == "comando" or value is None or value is False:
-            continue
-        pairs.append(key if value is True else f"{key}={value}")
-    return " ".join(pairs) if pairs else "(nenhum)"
 
 
 def _log_startup(
@@ -229,6 +207,12 @@ def _dispatch_curve(
 def _dispatch_other(
     args: argparse.Namespace, settings: Settings, active_log: Path | None
 ) -> int | None:
+    if args.comando in ("diagnostico", "diagnostico-sqlite"):
+        from b3_selic_pre.infrastructure.persistence.diagnostics import (
+            build_diagnostics,
+        )
+
+        return cli_diagnostics.diagnostico(build_diagnostics)
     if args.comando in _TESOURO_HANDLERS:
         handler = getattr(cli_commands, _TESOURO_HANDLERS[args.comando])
         return _dispatch_tesouro(args, handler)
@@ -290,8 +274,8 @@ def main(argv: list[str] | None = None) -> int:
     _log_startup(logger, active_log, mode)
     inicio = _now_iso()
     started = time.monotonic()
-    comando = _command_hint(argv)
-    argumentos = _format_argv(argv)
+    comando = command_hint(argv)
+    argumentos = format_argv(argv)
     codigo = 0
     try:
         if not argv:
@@ -303,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         args = parse_args(argv)
         comando = args.comando or "gui"
-        argumentos = _format_args(args)
+        argumentos = format_args(args)
         codigo = _dispatch(args, settings, active_log)
         return codigo
     except SystemExit as exc:
@@ -311,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         return codigo
     except Exception as exc:
         codigo = 1
-        code = communication_exit_code(logger, exc)
+        code = execution_exit_code(logger, exc)
         if code is not None:
             return code
         raise

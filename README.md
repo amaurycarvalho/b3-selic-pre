@@ -52,6 +52,7 @@ Substitua `b3-selic-pre-linux` pelo nome do arquivo da sua plataforma.
 ./b3-selic-pre-linux mercado --prever --saida exports/
 ./b3-selic-pre-linux reservas --janela 3a --formato json
 ./b3-selic-pre-linux reservas --atualizar --saida exports/
+./b3-selic-pre-linux diagnostico                   # diagnóstico SQLite em JSON
 ./b3-selic-pre-linux criar-atalho                  # criar atalho no desktop (Linux)
 ./b3-selic-pre-linux --help                       # exibir ajuda
 ./b3-selic-pre-linux --version                    # exibir versão
@@ -73,6 +74,7 @@ A CLI usa subcomandos de verbo. Os principais são:
 | `reservas`         | Consulta ou exporta as reservas internacionais do BCB SGS 13621 (`--inicio`, `--fim`, `--janela`, `--formato`, `--indicadores`, `--saida`, `--no-cache`, `--atualizar`).                      |
 | `m2`               | Consulta ou exporta o agregado monetário M2 do BCB (`--inicio`, `--fim`, `--janela 6m\|1a\|3a\|5a\|10a`, `--formato`, `--indicadores`, `--base-100`, `--saida`, `--no-cache`, `--atualizar`). |
 | `feriados`         | Lista, consulta ou exporta o calendário de feriados nacionais da ANBIMA (`--ano`, `--data`, `--formato`, `--saida`, `--atualizar`).                                                           |
+| `diagnostico`      | Exibe em JSON o diagnóstico efetivo do SQLite (alias `diagnostico-sqlite`).                                                                                                                   |
 | `mcp`              | Inicia o servidor MCP via `stdio`, somente leitura.                                                                                                                                           |
 | `gui`              | Abre a interface gráfica (também é o padrão sem argumentos).                                                                                                                                  |
 | `criar-atalho`     | Cria o atalho no desktop e no menu de aplicações.                                                                                                                                             |
@@ -110,6 +112,35 @@ lista feriados por ano, informa se uma data é dia útil e exporta em CSV/JSON.
 
 Consulte [Linha de Comando (CLI)](docs/misc/cli.md) para parâmetros, formatos de
 exportação, regras de `--saida`, validação de data, logging e códigos de retorno.
+
+### Persistência local (SQLite)
+
+A fundação de persistência local usa um único banco SQLite versionado por
+`PRAGMA user_version`, com conexão centralizada (`foreign_keys=ON`, `WAL`,
+`busy_timeout=5000`), transações curtas, migrações append-only, backup via
+`Connection.backup()`, verificação `PRAGMA integrity_check`, codec decimal exato
+sem `float`, opções defensivas/limites e diagnóstico pela CLI
+(`b3-selic-pre diagnostico`).
+
+- **Banco**: `<data_base>/b3-selic-pre/database/b3-selic-pre.db`, onde
+  `data_base()` segue a política XDG por plataforma (`$XDG_DATA_HOME` ou
+  `~/.local/share` no Linux, `%LOCALAPPDATA%` no Windows,
+  `~/Library/Application Support` no macOS). Backups em
+  `<data_base>/b3-selic-pre/database/backups/`.
+- **O que fica em arquivos**: os caches brutos continuam em
+  `$XDG_CACHE_HOME/b3-selic-pre/` (`rates/`, `tesouro/`, `market/`,
+  `calendar/`), fora do banco, junto com settings e logs. Nenhum dado bruto é
+  armazenado no SQLite; nesta fase nenhum domínio foi migrado e a inicialização
+  é lazy/migrada no primeiro uso.
+- **Portas e repositórios**: serviços de aplicação dependem de contratos
+  `Protocol` em `src/b3_selic_pre/application/<domínio>/ports.py`; adaptadores
+  ficam em `src/b3_selic_pre/infrastructure/persistence/repositories/` e são
+  injetados pelas fábricas (`PersistenceFactory` e `build_*_services`, que
+  aceitam `repository=...`). SQL e `sqlite3` não aparecem em `application`.
+
+Detalhes de conexão/transação, migrações, backup/recuperação, escalas decimais,
+limites/segurança e diagnóstico estão em
+[docs/misc/persistence.md](docs/misc/persistence.md).
 
 ### Servidor MCP
 

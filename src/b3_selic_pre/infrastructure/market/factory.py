@@ -29,6 +29,7 @@ class MarketServices:
     gold: object
     raw: MarketRawCache
     precompute: MarketPrecomputeCache
+    repository: object | None = None
 
 
 def build_market_services(
@@ -42,6 +43,7 @@ def build_market_services(
     raw: MarketRawCache | None = None,
     precompute: MarketPrecomputeCache | None = None,
     calendar: object | None = None,
+    repository: object | None = None,
 ) -> MarketServices:
     """Build the market services, allowing fake adapters for tests."""
     market_config = config or MarketConfig()
@@ -57,6 +59,7 @@ def build_market_services(
         gold=gold if gold is not None else GoldUsdClient(),
         raw=raw_cache,
         precompute=precompute_cache,
+        repository=repository,
     )
 
 

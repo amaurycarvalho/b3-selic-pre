@@ -7,12 +7,18 @@ import io
 import logging
 import unicodedata
 from datetime import date
-from decimal import Decimal, InvalidOperation
 
+from b3_selic_pre.application.tesouro._decimal import (
+    parse_decimal as _parse_decimal,
+)
 from b3_selic_pre.application.tesouro._errors import TesouroDataError
 from b3_selic_pre.application.tesouro._resources import (
     RESOURCE_SPECS,
     resource_spec,
+)
+from b3_selic_pre.domain.constants import (
+    MAX_TESOURO_PAYLOAD_BYTES,
+    MAX_TESOURO_ROWS,
 )
 from b3_selic_pre.domain.models import (
     EstoqueTesouroDireto,
@@ -114,18 +120,6 @@ def _parse_month(value: str, line: int, column: str) -> str:
     return f"{year:04d}-{month:02d}"
 
 
-def _parse_decimal(value: str, line: int, column: str) -> Decimal:
-    raw = value.strip()
-    if "," in raw:
-        raw = raw.replace(".", "").replace(",", ".")
-    try:
-        return Decimal(raw)
-    except (InvalidOperation, ValueError) as exc:
-        raise TesouroDataError(
-            f"Linha {line}, coluna '{column}': valor inválido '{value}'."
-        ) from exc
-
-
 def _column(columns: dict[str, int], name: str) -> int:
     return columns[normalizar_texto(name)]
 
@@ -150,6 +144,8 @@ def _vencimento(row: list[str], columns: dict[str, int], line: int) -> str:
 def _read_rows(
     data: bytes, required_columns: tuple[str, ...]
 ) -> tuple[dict[str, int], list[tuple[int, list[str]]]]:
+    if len(data) > MAX_TESOURO_PAYLOAD_BYTES:
+        raise TesouroDataError("CSV do Tesouro excede o tamanho máximo.")
     text = _decodificar(data)
     reader = csv.reader(io.StringIO(text), delimiter=DELIMITER)
     try:
@@ -157,11 +153,15 @@ def _read_rows(
     except StopIteration as exc:
         raise TesouroDataError("CSV do Tesouro vazio.") from exc
     columns = _mapear_cabecalho(header, required_columns)
-    rows = [
-        (line, row)
-        for line, row in enumerate(reader, start=2)
-        if any(cell.strip() for cell in row)
-    ]
+    rows: list[tuple[int, list[str]]] = []
+    for line, row in enumerate(reader, start=2):
+        if not any(cell.strip() for cell in row):
+            continue
+        rows.append((line, row))
+        if len(rows) > MAX_TESOURO_ROWS:
+            raise TesouroDataError(
+                "CSV do Tesouro excede o limite máximo de linhas."
+            )
     if not rows:
         raise TesouroDataError("CSV do Tesouro sem registros.")
     return columns, rows

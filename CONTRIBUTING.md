@@ -70,6 +70,16 @@ Verificações individuais: `make complexity`, `make duplication`,
 `make mutation-check` e `make security`. Saiba mais em
 [Quality Gate](docs/adrs/ADR-002.md).
 
+### Persistência local
+
+A fundação de persistência em SQLite, as guardas de arquitetura para
+`sqlite3`/SQL dinâmico, o codec decimal, os limites defensivos e a fábrica de
+repositórios estão documentados em
+[docs/misc/persistence.md](docs/misc/persistence.md) e na
+[ADR-004](docs/adrs/ADR-004.md). Mudanças em `infrastructure/persistence/`
+devem respeitar a política de backup/recuperação e executar os testes de
+persistência e arquitetura.
+
 O CI executa `commit-lint` e `quality-gate` nas pull requests para `main`:
 `make quality-gate` completo em Python 3.12 e `make test` em Python 3.13, para
 evitar duplicar lint, complexity, duplication e security entre versões. Em pushes

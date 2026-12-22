@@ -11,16 +11,28 @@ from collections.abc import Callable
 from b3_selic_pre.domain.constants import (
     B3_BASE_URL,
     DEFAULT_B3_TIMEOUT_SECONDS,
+    MAX_B3_CSV_ROWS,
+    MAX_B3_PAYLOAD_BYTES,
 )
 from b3_selic_pre.domain.models import RateRecord
 from b3_selic_pre.infrastructure.b3_retry import retry_empty
+from b3_selic_pre.infrastructure.b3_validation import validate_rate_text
 
 DEFAULT_TIMEOUT = DEFAULT_B3_TIMEOUT_SECONDS
 
 
+def _csv_lines(text: str) -> list[str]:
+    if len(text.encode("latin-1", errors="ignore")) > MAX_B3_PAYLOAD_BYTES:
+        raise ValueError("Payload CSV da B3 excede o tamanho máximo.")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) > MAX_B3_CSV_ROWS + 1:
+        raise ValueError("CSV da B3 excede o limite máximo de linhas.")
+    return lines
+
+
 def parse_csv(text: str) -> list[RateRecord]:
     """Parse the B3 CSV payload into rate records."""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    lines = _csv_lines(text)
     if not lines:
         return []
     records = []
@@ -33,7 +45,7 @@ def parse_csv(text: str) -> list[RateRecord]:
                 RateRecord(
                     day252=int(parts[1]),
                     day360=int(parts[2]),
-                    rate=parts[3],
+                    rate=validate_rate_text(parts[3]),
                 )
             )
         except (TypeError, ValueError) as exc:
@@ -45,6 +57,8 @@ def parse_csv(text: str) -> list[RateRecord]:
 
 def parse_download_payload(raw: bytes) -> list[RateRecord]:
     """Decode and parse a GetDownloadFile response body."""
+    if len(raw) > MAX_B3_PAYLOAD_BYTES:
+        raise ValueError("Payload da B3 excede o tamanho máximo.")
     b64_text = raw.decode("latin-1").strip()
     if not b64_text:
         return []

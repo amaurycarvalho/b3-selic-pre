@@ -253,7 +253,8 @@ def _apply_one(
     try:
         for statement in _normalized_statements(migration):
             connection.execute(statement)
-        connection.execute(f"PRAGMA user_version = {int(migration.version)}")
+        # semgrep note: PRAGMA user_version não aceita parâmetro vinculado e o valor é convertido com int().
+        connection.execute(f"PRAGMA user_version = {int(migration.version)}")  # nosemgrep
     except sqlite3.Error as exc:
         mapped = map_sqlite_error(exc, "aplicar migração")
         raise PersistenceMigrationError(str(mapped)) from exc

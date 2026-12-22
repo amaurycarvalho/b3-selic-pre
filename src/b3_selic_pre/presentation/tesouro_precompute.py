@@ -48,16 +48,28 @@ class TesouroPrecompute:
     """Builds source snapshots after a refresh, skipping unchanged sources."""
 
     def __init__(
-        self: TesouroPrecompute, series_cache: PrecomputeCache | None
+        self: TesouroPrecompute,
+        series_cache: PrecomputeCache | None = None,
+        *,
+        repository_precompute: Callable[
+            [str, AnaliseData | None], None
+        ]
+        | None = None,
     ) -> None:
-        """Store the injected series cache adapter."""
+        """Store the injected series cache or repository precompute."""
         self._cache = series_cache
+        self._repository_precompute = repository_precompute
 
     def __call__(
         self: TesouroPrecompute, kind: str, data: AnaliseData | None
     ) -> None:
         """Run the precompute without propagating failures."""
-        if data is None or self._cache is None:
+        if data is None:
+            return
+        if self._repository_precompute is not None:
+            self._repository_precompute(kind, data)
+            return
+        if self._cache is None:
             return
         try:
             self.run(kind, data)

@@ -1,4 +1,4 @@
-"""Leitura das séries pré-calculadas do Tesouro Direto."""
+"""Leitura das séries analíticas do Tesouro Direto."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import Protocol
 
 from b3_selic_pre.application.tesouro import (
     CachedTesouroSeriesProvider,
+    RepositoryTesouroSeriesProvider,
     SeriesPoint,
 )
 from b3_selic_pre.presentation.tesouro_analise_data import AnaliseData
@@ -98,10 +99,63 @@ def _fluxo_latest(stored: dict[str, StoredSeriesLike]) -> str | None:
     return payload.latest_data_date if payload is not None else None
 
 
-def series_data(
-    series_cache: SeriesCache | None, kind: str
+def _normalize_source(
+    series_cache: object | None,
+    series_provider: object | None,
+    repository: object | None,
+) -> tuple[object | None, object | None, object | None]:
+    if series_provider is None and series_cache is not None:
+        if hasattr(series_cache, "load"):
+            series_provider = series_cache
+            series_cache = None
+        elif hasattr(series_cache, "read_sales"):
+            repository = series_cache
+            series_cache = None
+    return series_cache, series_provider, repository
+
+
+def _repository_data(
+    kind: str,
+    series_provider: object | None,
+    repository: object | None,
 ) -> AnaliseData | None:
-    """Build sub-tab data from precomputed series when present."""
+    if series_provider is None and repository is not None:
+        series_provider = RepositoryTesouroSeriesProvider(repository)
+    if series_provider is None:
+        return None
+    loaded = series_provider.load()  # type: ignore[attr-defined]
+    names = _KIND_SOURCES[kind]
+    if not all(name in loaded.snapshots for name in names):
+        return None
+    reference = loaded.snapshots.get("estoque") or loaded.snapshots[
+        names[0]
+    ]
+    fluxo = loaded.snapshots.get("fluxo")
+    return AnaliseData(
+        provider=loaded.provider,
+        titles=loaded.titles(names),
+        latest_data_date=reference.latest_data_date,
+        source="Cache",
+        extracted_at=loaded.extracted_at,
+        fluxo_latest_data_date=(
+            fluxo.latest_data_date if fluxo is not None else None
+        ),
+    )
+
+
+def series_data(
+    series_cache: SeriesCache | None,
+    kind: str,
+    *,
+    series_provider: object | None = None,
+    repository: object | None = None,
+) -> AnaliseData | None:
+    """Build sub-tab data from repository or legacy snapshots."""
+    series_cache, series_provider, repository = _normalize_source(
+        series_cache, series_provider, repository
+    )
+    if series_provider is not None or repository is not None:
+        return _repository_data(kind, series_provider, repository)
     if series_cache is None:
         return None
     stored: dict[str, StoredSeriesLike] = {}
@@ -122,9 +176,24 @@ def series_data(
 
 
 def series_available(
-    series_cache: SeriesCache | None, kind: str
+    series_cache: SeriesCache | None,
+    kind: str,
+    *,
+    series_provider: object | None = None,
+    repository: object | None = None,
 ) -> bool:
-    """Return whether every snapshot needed by a sub-tab exists."""
+    """Return whether every series needed by a sub-tab exists."""
+    series_cache, series_provider, repository = _normalize_source(
+        series_cache, series_provider, repository
+    )
+    if series_provider is not None or repository is not None:
+        if series_provider is None and repository is not None:
+            series_provider = RepositoryTesouroSeriesProvider(repository)
+        loaded = series_provider.load()  # type: ignore[attr-defined]
+        return all(
+            name in loaded.snapshots
+            for name in _KIND_SOURCES[kind]
+        )
     if series_cache is None:
         return False
     return all(

@@ -35,6 +35,8 @@ class ToolContext:
     settings_factory: Callable[[], object]
     tesouro_cache: object | None = None
     tesouro_cache_factory: Callable[[str], object] | None = None
+    tesouro_services: object | None = None
+    tesouro_repository: object | None = None
     market_services: object | None = None
     reserves_services: object | None = None
     m2_services: object | None = None

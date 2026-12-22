@@ -12,7 +12,6 @@ from b3_selic_pre.application.tesouro import (
     RESGATE_KEYS,
     TesouroDataError,
     combine_metadata,
-    parse_estoque,
     parse_resgates,
     parse_vendas,
 )
@@ -21,13 +20,12 @@ from b3_selic_pre.domain.models import (
     ResgateTesouroDireto,
     VendaTesouroDireto,
 )
-from b3_selic_pre.infrastructure.tesouro_cache import SCHEMA_VERSION, TesouroCache
-from b3_selic_pre.infrastructure.tesouro_cache_presence import (
-    TesouroCachePresenceMixin,
+from b3_selic_pre.infrastructure.tesouro_cache import (
+    SCHEMA_VERSION,
+    TesouroCache,
 )
 from b3_selic_pre.infrastructure.tesouro_cached_helpers import (
     cached_value,
-    fallback,
     from_cache,
 )
 from b3_selic_pre.infrastructure.tesouro_calendar_hook import ensure_calendar
@@ -35,6 +33,10 @@ from b3_selic_pre.infrastructure.tesouro_client import (
     TesouroDownload,
     TesouroResource,
     TesouroSourceClient,
+)
+from b3_selic_pre.infrastructure.tesouro_importer import TesouroImporter
+from b3_selic_pre.infrastructure.tesouro_repository_bridge import (
+    TesouroRepositoryBridge,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,22 +46,34 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-class TesouroDiretoClient(TesouroCachePresenceMixin):
+class TesouroDiretoClient(TesouroRepositoryBridge):
     """Fetches Tesouro datasets through the conditional cached source."""
 
     def __init__(
         self: TesouroDiretoClient,
         cache: TesouroCache | None = None,
         source: TesouroSourceClient | None = None,
+        repository: object | None = None,
     ) -> None:
-        """Initialize the cached client."""
+        """Initialize the cached client and optional repository."""
         self._cache = cache or TesouroCache()
         self._source = source or TesouroSourceClient()
+        self._repository = repository
+        self._importer = (
+            TesouroImporter(repository, str(self._cache.cache_dir))
+            if repository is not None
+            else None
+        )
 
     @property
     def cache_dir(self: TesouroDiretoClient) -> object:
         """Expose the base cache directory for resource caches."""
         return self._cache.cache_dir
+
+    @property
+    def repository(self: TesouroDiretoClient) -> object | None:
+        """Expose the injected repository, when present."""
+        return self._repository
 
     def _resource_cache(self: TesouroDiretoClient, key: str) -> TesouroCache:
         return TesouroCache(
@@ -67,43 +81,6 @@ class TesouroDiretoClient(TesouroCachePresenceMixin):
             resource=key,
             calendar=getattr(self._cache, "calendar", None),
         )
-
-    def read_cached_vendas(
-        self: TesouroDiretoClient,
-    ) -> tuple[list[VendaTesouroDireto], dict[str, object], str] | None:
-        """Read sales from disk without any network access."""
-        cached = self._cache.read()
-        if cached is None:
-            return None
-        return parse_vendas(cached[0]), cached[1], "cache"
-
-    def read_cached_estoque(
-        self: TesouroDiretoClient,
-    ) -> tuple[list[EstoqueTesouroDireto], dict[str, object], str] | None:
-        """Read the stock resource from disk without any network access."""
-        cached = self._resource_cache("estoque").read()
-        if cached is None:
-            return None
-        return parse_estoque(cached[0]), cached[1], "cache"
-
-    def read_cached_resgates(
-        self: TesouroDiretoClient,
-    ) -> tuple[list[ResgateTesouroDireto], dict[str, object], str] | None:
-        """Read every redemption resource from disk without network access."""
-        records: list[ResgateTesouroDireto] = []
-        metadata: dict[str, dict[str, object]] = {}
-        for key in RESGATE_KEYS:
-            cached = self._resource_cache(key).read()
-            if cached is None:
-                continue
-            try:
-                records.extend(parse_resgates(cached[0], key))
-            except TesouroDataError:
-                continue
-            metadata[key] = cached[1]
-        if not metadata:
-            return None
-        return records, combine_metadata(metadata), "cache"
 
     def fetch_vendas(
         self: TesouroDiretoClient,
@@ -114,7 +91,7 @@ class TesouroDiretoClient(TesouroCachePresenceMixin):
         ensure_calendar(self._cache)
         cached = self._cache.read()
         if cached is not None and not force and self._cache.is_fresh(cached[1]):
-            return from_cache(cached, source_callback)
+            return self._cached_sales_result(cached, source_callback)
         resource = self._source.discover()
         download = self._source.download(
             resource,
@@ -127,15 +104,35 @@ class TesouroDiretoClient(TesouroCachePresenceMixin):
                     "Tesouro respondeu 304 sem cache local disponível."
                 )
             metadata = self._cache.update_checked_at(cached[1], _now())
-            return from_cache((cached[0], metadata), source_callback)
+            return self._cached_sales_result(
+                (cached[0], metadata), source_callback
+            )
         if download.data is None:
             raise CommunicationError("Download do Tesouro sem conteúdo.")
         sales = parse_vendas(download.data)
         metadata = self._metadata(resource, download, sales)
         self._cache.save(download.data, metadata)
+        records = self._resolved(
+            "vendas", list(sales), download.data, metadata
+        )
         if source_callback:
             source_callback("Tesouro Transparente")
-        return sales, metadata, "Tesouro Transparente"
+        return records, metadata, "Tesouro Transparente"
+
+    def _cached_sales_result(
+        self: TesouroDiretoClient,
+        cached: tuple[bytes, dict[str, object]],
+        source_callback: Callable[[str], None] | None,
+    ) -> tuple[list[VendaTesouroDireto], dict[str, object], str]:
+        if self._repository is None:
+            return from_cache(cached, source_callback)
+        sales = parse_vendas(cached[0])
+        records = self._resolved(
+            "vendas", list(sales), cached[0], cached[1]
+        )
+        if source_callback:
+            source_callback("Cache")
+        return records, cached[1], "cache"
 
     def fetch_resgates(
         self: TesouroDiretoClient,
@@ -164,7 +161,9 @@ class TesouroDiretoClient(TesouroCachePresenceMixin):
                 downloaded = downloaded or origin != "cache"
             except (CommunicationError, TesouroDataError) as exc:
                 errors.append(exc)
-                previous = fallback(cache, key, exc)
+                previous = self._redemption_fallback(
+                    cache, key, exc
+                )
                 if previous is not None:
                     records.extend(previous[0])
                     metadata[key] = previous[1]
@@ -192,7 +191,7 @@ class TesouroDiretoClient(TesouroCachePresenceMixin):
         records, metadata, origem = self._fetch_one(
             cache,
             resource,
-            parse_estoque,
+            _parse_estoque,
             _stock_month_range,
             force,
         )
@@ -210,9 +209,14 @@ class TesouroDiretoClient(TesouroCachePresenceMixin):
         date_range: Callable[[list[object]], tuple[str, str]],
         force: bool,
     ) -> tuple[list[object], dict[str, object], str]:
+        key = cache.spec.key
         cached = cache.read()
         if cached is not None and not force and cache.is_fresh(cached[1]):
-            return parser(cached[0]), cached[1], "cache"
+            parsed = parser(cached[0])
+            records = self._resolved(
+                key, parsed, cached[0], cached[1]
+            )
+            return records, cached[1], "cache"
         download = self._source.download(
             resource,
             etag=cached_value(cached, "etag"),
@@ -224,7 +228,11 @@ class TesouroDiretoClient(TesouroCachePresenceMixin):
                     "Tesouro respondeu 304 sem cache local disponível."
                 )
             metadata = cache.update_checked_at(cached[1], _now())
-            return parser(cached[0]), metadata, "cache"
+            parsed = parser(cached[0])
+            records = self._resolved(
+                key, parsed, cached[0], metadata
+            )
+            return records, metadata, "cache"
         if download.data is None:
             raise CommunicationError("Download do Tesouro sem conteúdo.")
         records = parser(download.data)
@@ -232,7 +240,10 @@ class TesouroDiretoClient(TesouroCachePresenceMixin):
             resource, download, records, date_range(records)
         )
         cache.save(download.data, metadata)
-        return records, metadata, "Tesouro Transparente"
+        resolved = self._resolved(
+            key, records, download.data, metadata
+        )
+        return resolved, metadata, "Tesouro Transparente"
 
     @staticmethod
     def _resource_metadata(
@@ -270,6 +281,12 @@ class TesouroDiretoClient(TesouroCachePresenceMixin):
         return TesouroDiretoClient._resource_metadata(
             resource, download, list(sales), (min(dates), max(dates))
         )
+
+
+def _parse_estoque(data: bytes) -> list[object]:
+    from b3_selic_pre.application.tesouro import parse_estoque
+
+    return list(parse_estoque(data))
 
 
 def _redemption_dates(records: list[object]) -> tuple[str, str]:

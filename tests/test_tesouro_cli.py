@@ -224,11 +224,14 @@ class TestTesouroParserAndDispatch:
         lock = mock.MagicMock()
         lock.__enter__.return_value = lock
         lock.__exit__.return_value = None
+        services = mock.MagicMock()
         with mock.patch(
             "b3_selic_pre.presentation.cli.ActionLock", return_value=lock
         ) as lock_class, mock.patch(
-            "b3_selic_pre.presentation.cli.TesouroDiretoClient"
-        ) as client_class, mock.patch(
+            "b3_selic_pre.infrastructure.tesouro_factory."
+            "build_tesouro_services",
+            return_value=services,
+        ), mock.patch(
             "b3_selic_pre.presentation.cli.cli_commands.tesouro",
             return_value=0,
         ) as handler:
@@ -239,5 +242,5 @@ class TestTesouroParserAndDispatch:
         assert code == 0
         assert lock_class.call_args.kwargs["path"].name == "tesouro.lock"
         handler.assert_called_once_with(
-            mock.ANY, client_class.return_value
+            mock.ANY, services.client
         )

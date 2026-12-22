@@ -23,6 +23,7 @@ from b3_selic_pre.presentation.tesouro_overlay import (
 from b3_selic_pre.presentation.tesouro_refresh import refresh_data
 from b3_selic_pre.presentation.tesouro_series_loader import (
     SeriesCache,
+    series_available,
     series_data,
 )
 
@@ -113,9 +114,21 @@ def _has(client: Client, name: str) -> bool:
 
 
 def cache_available(
-    client: Client, kind: str, btd_client: BtdClient = None
+    client: Client,
+    kind: str,
+    btd_client: BtdClient = None,
+    *,
+    series_provider: object | None = None,
+    repository: object | None = None,
 ) -> bool:
-    """Return whether the cache needed by a sub-tab exists on disk."""
+    """Return whether data needed by a sub-tab exists."""
+    if series_available(
+        None,
+        kind,
+        series_provider=series_provider,
+        repository=repository,
+    ):
+        return True
     if client is None:
         return False
     if kind == KIND_ESTOQUE:
@@ -133,6 +146,9 @@ def make_loader(
     series_cache: SeriesCache | None = None,
     precompute: Callable[[str, AnaliseData], None] | None = None,
     btd_client: BtdClient = None,
+    *,
+    series_provider: object | None = None,
+    repository: object | None = None,
 ) -> Loader:
     """Create a cache/refresh loader for a sub-tab kind."""
 
@@ -144,7 +160,12 @@ def make_loader(
         if client is None:
             raise RuntimeError("Cliente do Tesouro não configurado.")
         if cache_only:
-            data = series_data(series_cache, kind)
+            data = series_data(
+                series_cache,
+                kind,
+                series_provider=series_provider,
+                repository=repository,
+            )
             if data is not None:
                 return data
             data = _cache_data(client, kind, btd_client)

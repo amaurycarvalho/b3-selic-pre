@@ -42,11 +42,43 @@ def _row(pu: str = "10,00") -> str:
 
 @pytest.mark.parametrize(
     "pu",
-    ["NaN", "Infinity", "-Infinity", "10,123", "999999999999999999,00", ""],
+    [
+        "NaN",
+        "Infinity",
+        "-Infinity",
+        "10,1234567",
+        "999999999999999999,00",
+        "",
+    ],
 )
 def test_tesouro_parser_rejects_non_finite_scale_and_limit(pu):
     with pytest.raises(TesouroDataError):
         parse_vendas(_csv(_row(pu)))
+
+
+def test_tesouro_parser_accepts_pu_with_six_decimals():
+    sales = parse_vendas(_csv(_row("15000,123456")))
+
+    assert str(sales[0].pu) == "15000.123456"
+
+
+def test_tesouro_parser_rejects_value_above_two_decimals():
+    with pytest.raises(TesouroDataError, match="escala"):
+        parse_vendas(
+            _csv(
+                "Tesouro Selic;02/01/2029;01/10/2026;10,00;"
+                "1,001;10,00"
+            )
+        )
+
+
+def test_tesouro_parser_accepts_volumes_above_100k_rows(monkeypatch):
+    rows = ["Tesouro Selic;02/01/2029;01/10/2026;10,00;1,00;10,00"] * 1001
+    monkeypatch.setattr(tesouro_parsing, "MAX_TESOURO_ROWS", 1000)
+    with pytest.raises(TesouroDataError, match="linhas"):
+        parse_vendas(_csv(*rows))
+    monkeypatch.setattr(tesouro_parsing, "MAX_TESOURO_ROWS", 250_000)
+    assert len(parse_vendas(_csv(*rows))) == 1001
 
 
 def test_tesouro_parser_rejects_oversized_payload_and_rows(monkeypatch):

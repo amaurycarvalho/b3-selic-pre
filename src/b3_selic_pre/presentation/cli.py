@@ -24,9 +24,6 @@ from b3_selic_pre.infrastructure.tesouro_cache import (
     TesouroCache,
     default_tesouro_lock_path,
 )
-from b3_selic_pre.infrastructure.tesouro_cached_client import (
-    TesouroDiretoClient,
-)
 from b3_selic_pre.presentation import cli_commands, cli_diagnostics, cli_parser
 from b3_selic_pre.presentation.cli_invocation import (
     command_hint,
@@ -108,9 +105,15 @@ def _run_mcp(args: argparse.Namespace, settings: Settings) -> int:
     from b3_selic_pre.infrastructure.m2 import build_m2_services
     from b3_selic_pre.infrastructure.market import build_market_services
     from b3_selic_pre.infrastructure.reserves import build_reserves_services
+    from b3_selic_pre.infrastructure.tesouro_factory import (
+        build_tesouro_services,
+    )
     from b3_selic_pre.presentation.mcp.command import run_mcp_command
 
     calendar = _calendar_services()
+    tesouro_services = build_tesouro_services(
+        calendar=calendar.service
+    )
     return run_mcp_command(
         args,
         settings,
@@ -121,6 +124,7 @@ def _run_mcp(args: argparse.Namespace, settings: Settings) -> int:
         tesouro_cache_factory=lambda resource: TesouroCache(
             resource=resource, calendar=calendar.service
         ),
+        tesouro_services=tesouro_services,
         market_services=build_market_services(calendar=calendar.service),
         reserves_services=build_reserves_services(calendar=calendar.service),
         m2_services=build_m2_services(calendar=calendar.service),
@@ -131,11 +135,16 @@ def _run_mcp(args: argparse.Namespace, settings: Settings) -> int:
 def _dispatch_tesouro(
     args: argparse.Namespace, handler: object
 ) -> int:
+    from b3_selic_pre.infrastructure.tesouro_factory import (
+        build_tesouro_services,
+    )
+
     try:
         with ActionLock(
             path=default_tesouro_lock_path(), on_wait=_wait_message
         ):
-            return handler(args, TesouroDiretoClient())
+            services = build_tesouro_services()
+            return handler(args, services.client)
     except TimeoutError as exc:
         print(str(exc), file=sys.stderr)
         return 1

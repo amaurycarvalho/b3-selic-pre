@@ -65,6 +65,7 @@ class GuiDependencies:
     tesouro_series_cache: Any = None
     tesouro_precompute: Callable[[str, Any], None] | None = None
     tesouro_btd: Any = None
+    tesouro_services: Any = None
     market_services: Any = None
     reserves_services: Any = None
     m2_services: Any = None

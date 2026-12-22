@@ -299,7 +299,9 @@ retries, vira `CommunicationError`.
   `TesouroDataError` e não são cacheados;
 - a versão anterior do cache é preservada quando download ou parsing falham.
 
-### Cache
+### Cache bruto e repositório SQLite
+
+O cache bruto de aquisição permanece fora do banco:
 
 ```text
 $XDG_CACHE_HOME/b3-selic-pre/tesouro/
@@ -312,45 +314,42 @@ $XDG_CACHE_HOME/b3-selic-pre/tesouro/
 ├── vencimentos.csv
 ├── vencimentos.metadata.json
 ├── estoque.csv
-└── estoque.metadata.json
+├── estoque.metadata.json
+└── estoque-btd.json      # cache normalizado do BTD, proveniência do XLSX
 ```
 
 Cada recurso tem CSV e metadata independentes, sem poda. O TTL é aplicado por
 recurso: vendas e recompras usam 1 hora quando o dado mais recente alcança o dia
 corrente ou o último dia útil e 6 horas quando é histórico; cupom, vencimentos e
 estoque usam 24 horas. Cache ausente, vazio, corrompido, incompleto ou com
-`schema_version` antigo é tratado como miss. A escrita do CSV e do metadata é
-atômica. Falha em um recurso preserva a versão anterior e não impede os demais.
+`schema_version` antigo é tratado como miss. A escrita do CSV/JSON e do metadata
+é atômica. Falha em um recurso preserva a versão anterior e não impede os demais.
+O `estoque-btd.json` é o cache de aquisição/proveniência do BTD (não há XLSX
+bruto persistido) e seus valores em reais são normalizados explicitamente para
+centavos antes de ir ao SQLite.
 
-O cache analítico derivado fica em
-`$XDG_CACHE_HOME/b3-selic-pre/tesouro/analytics/`, com `manifest.json` gravado
-por último e retenção de três anos ancorada na maior data da fonte. Refresh CLI
-e GUI são serializados por um lock dedicado em
-`$XDG_CACHE_HOME/b3-selic-pre/tesouro/locks/analytics.lock`; leituras são
-somente leitura e nunca removem, renomeiam ou alteram arquivos.
+Os dados normalizados consultados por CLI, MCP, clientes e sub-abas da GUI
+ficam em `b3-selic-pre.db` (tabelas `treasury_*` e `source_metadata`), com
+importação incremental por hash dos bytes brutos, validação integral antes da
+transação, substituição atômica por origem e reconstrução a partir do cache
+bruto sem rede quando o banco está vazio ou o hash diverge. Um `304` ou
+conteúdo idêntico não dispara reimportação; falha de persistência preserva o
+bruto e os dados anteriores. O refresh CLI/GUI continua serializado por lock
+dedicado em `$XDG_CACHE_HOME/b3-selic-pre/tesouro/locks/analytics.lock`.
 
-As sub-abas do Tesouro Direto consomem snapshots de séries normalizadas:
-
-```text
-$XDG_CACHE_HOME/b3-selic-pre/tesouro/analytics/
-├── manifest.json
-└── series/
-    ├── estoque.json    # mensal, por familia e produto
-    ├── demanda.json    # diaria, por familia e produto
-    └── fluxo.json      # diaria, por familia e produto
-```
-
-Cada snapshot guarda os pontos, a maior data da fonte, os títulos e o `sha256`
-dos CSVs que o originaram: `estoque.csv` para `estoque`; `vendastesourodireto.csv`
-para `demanda`; e `vendastesourodireto.csv` mais `recompras.csv` para `fluxo`.
-O pré-cálculo roda automaticamente após um refresh bem-sucedido, fora da thread
-da UI, e só regrava a fonte cujo hash mudou; `304` ou conteúdo idêntico não
-reprocessa nada. As janelas 14d/3m/12m/3a são obtidas filtrando e agregando os
-pontos já gravados, sem novo parse do CSV bruto. Se o snapshot faltar mas houver
-cache bruto, a série é montada uma vez em background e persistida; sem nenhum
-dos dois, a sub-aba orienta clicar em `Atualizar`. Os snapshots têm
-`schema_version` próprio; versões antigas ou conteúdo corrompido são tratados
-como miss, sem remoção automática.
+As séries analíticas `estoque`, `demanda` e `fluxo` são obtidas por consultas ao
+repositório SQLite (`RepositoryTesouroSeriesProvider`), reutilizando taxonomia,
+percentuais, fluxo líquido, buckets e janelas, com retenção de três anos
+relativa ao `latest_data_date` e sem datas futuras. A sobreposição BTD consulta
+`treasury_inventory` com `source='btd'` e acrescenta apenas meses posteriores ao
+maior mês do CKAN. As janelas 14d/3m/12m/3a consultam os mesmos dados
+normalizados, sem parse de CSV e sem rede; a invalidação é por hash da origem
+(vendas afetam demanda/fluxo; recompra afeta fluxo; estoque/BTD afetam estoque).
+O caminho padrão não grava novos snapshots JSON em `analytics/series/`; os
+arquivos JSON de `$XDG_CACHE_HOME/b3-selic-pre/tesouro/analytics/` existentes
+são legados preservados apenas como referência de contrato e testes de
+equivalência, sem remoção automática. Sem dados no repositório nem cache bruto,
+a sub-aba orienta clicar em `Atualizar`.
 
 ### Semântica de valor e quantidade
 

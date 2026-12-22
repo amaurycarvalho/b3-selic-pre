@@ -24,7 +24,86 @@ class Migration:
     destructive: bool = False
 
 
-DEFAULT_MIGRATIONS: tuple[Migration, ...] = ()
+_SOURCE_METADATA_DDL = (
+    "CREATE TABLE source_metadata ("
+    "source_key TEXT PRIMARY KEY "
+    "CHECK (source_key IN ('vendas', 'recompra', 'cupom', "
+    "'vencimento', 'estoque', 'estoque-btd')), "
+    "dataset_name TEXT, dataset_id TEXT, resource_id TEXT, "
+    "resource_url TEXT, etag TEXT, last_modified TEXT, "
+    "downloaded_at TEXT, checked_at TEXT, imported_at TEXT, "
+    "size_bytes INTEGER, row_count INTEGER, first_data_date TEXT, "
+    "last_data_date TEXT, content_sha256 TEXT, import_sha256 TEXT, "
+    "reference_month TEXT, published_at TEXT, page_url TEXT, "
+    "attachment_url TEXT, schema_version INTEGER)"
+)
+
+_TESOURO_SCHEMA_STATEMENTS: tuple[str, ...] = (
+    _SOURCE_METADATA_DDL,
+    ("CREATE TABLE treasury_products ("
+    "id INTEGER PRIMARY KEY, "
+    "tipo_titulo TEXT NOT NULL, "
+    "vencimento TEXT NOT NULL DEFAULT '', "
+    "UNIQUE (tipo_titulo, vencimento))"),
+    ("CREATE TABLE treasury_sales ("
+    "product_id INTEGER NOT NULL "
+    "REFERENCES treasury_products(id), "
+    "data_liquidacao TEXT NOT NULL, pu_e6 INTEGER NOT NULL, "
+    "quantidade_e2 INTEGER NOT NULL, valor_e2 INTEGER NOT NULL, "
+    "occurrence INTEGER NOT NULL DEFAULT 0 CHECK (occurrence >= 0), "
+    "UNIQUE (product_id, data_liquidacao, pu_e6, quantidade_e2, "
+    "valor_e2, occurrence))"),
+    ("CREATE TABLE treasury_redemptions ("
+    "product_id INTEGER NOT NULL "
+    "REFERENCES treasury_products(id), "
+    "data_resgate TEXT NOT NULL, quantidade_e2 INTEGER NOT NULL, "
+    "valor_e2 INTEGER NOT NULL, "
+    "occurrence INTEGER NOT NULL DEFAULT 0 CHECK (occurrence >= 0), "
+    "UNIQUE (product_id, data_resgate, quantidade_e2, valor_e2, "
+    "occurrence))"),
+    ("CREATE TABLE treasury_coupons ("
+    "product_id INTEGER NOT NULL "
+    "REFERENCES treasury_products(id), "
+    "data_resgate TEXT NOT NULL, pu_e6 INTEGER NOT NULL, "
+    "quantidade_e2 INTEGER NOT NULL, valor_e2 INTEGER NOT NULL, "
+    "occurrence INTEGER NOT NULL DEFAULT 0 CHECK (occurrence >= 0), "
+    "UNIQUE (product_id, data_resgate, pu_e6, quantidade_e2, "
+    "valor_e2, occurrence))"),
+    ("CREATE TABLE treasury_maturities ("
+    "product_id INTEGER NOT NULL "
+    "REFERENCES treasury_products(id), "
+    "data_resgate TEXT NOT NULL, pu_e6 INTEGER NOT NULL, "
+    "quantidade_e2 INTEGER NOT NULL, valor_e2 INTEGER NOT NULL, "
+    "occurrence INTEGER NOT NULL DEFAULT 0 CHECK (occurrence >= 0), "
+    "UNIQUE (product_id, data_resgate, pu_e6, quantidade_e2, "
+    "valor_e2, occurrence))"),
+    ("CREATE TABLE treasury_inventory ("
+    "product_id INTEGER NOT NULL "
+    "REFERENCES treasury_products(id), "
+    "source TEXT NOT NULL CHECK (source IN ('ckan', 'btd')), "
+    "mes TEXT NOT NULL, pu_e6 INTEGER, quantidade_e2 INTEGER, "
+    "valor_estoque_e2 INTEGER NOT NULL, "
+    "occurrence INTEGER NOT NULL DEFAULT 0 CHECK (occurrence >= 0), "
+    "UNIQUE (source, product_id, mes, occurrence))"),
+    ("CREATE INDEX idx_treasury_sales_date "
+    "ON treasury_sales (data_liquidacao)"),
+    ("CREATE INDEX idx_treasury_redemptions_date "
+    "ON treasury_redemptions (data_resgate)"),
+    ("CREATE INDEX idx_treasury_coupons_date "
+    "ON treasury_coupons (data_resgate)"),
+    ("CREATE INDEX idx_treasury_maturities_date "
+    "ON treasury_maturities (data_resgate)"),
+    ("CREATE INDEX idx_treasury_inventory_month "
+    "ON treasury_inventory (source, mes)"),
+)
+
+DEFAULT_MIGRATIONS: tuple[Migration, ...] = (
+    Migration(
+        1,
+        _TESOURO_SCHEMA_STATEMENTS,
+        description="Schema normalizado do Tesouro Direto",
+    ),
+)
 
 
 def _normalized_statements(migration: Migration) -> tuple[str, ...]:

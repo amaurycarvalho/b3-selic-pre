@@ -1,0 +1,43 @@
+# Tasks
+
+## 1. Escalas, validação e normalização dos dados reais
+
+- [x] 1.1 Atualizar `FIELD_SCALE_REGISTRY` em `src/b3_selic_pre/infrastructure/persistence/decimal_scales.py` para PU com escala 6 (`tesouro.venda.pu`, `tesouro.resgate.pu`, `tesouro.estoque.pu`), manter quantidade/valor/valor_estoque em 2 e adicionar `tesouro.estoque_btd.valor_estoque` com escala 2; verificar com testes em `tests/test_decimal_codec.py` que PU com 6 casas faz round-trip e valores acima da escala são rejeitados.
+- [x] 1.2 Ajustar `src/b3_selic_pre/application/tesouro/_decimal.py` e `_parsing.py` para validar escala por campo (PU 6; quantidade/valor/valor_estoque 2), mantendo rejeição de não finitos, overflow int64 e tamanho; verificar com testes em `tests/test_persistence_validation.py` e testes de parsing que PU de 6 casas é aceita e valores inválidos geram `TesouroDataError`.
+- [x] 1.3 Elevar os tetos de validação do Tesouro em `src/b3_selic_pre/domain/constants.py` para comportar o perfil real com folga (`MAX_TESOURO_ROWS = 250_000`, `MAX_TESOURO_PAYLOAD_BYTES = 25_000_000`); verificar com testes que volumes acima de 100 mil linhas dentro do teto são aceitos e que payload/linhas acima do teto são rejeitados.
+- [x] 1.4 Normalizar o `valor_estoque` do BTD para centavos com arredondamento explícito (`quantize_explicit` com `ROUND_HALF_UP`) em `src/b3_selic_pre/infrastructure/tesouro_btd_xlsx.py`, removendo o ruído de ponto flutuante do XLSX; verificar com testes em `tests/test_tesouro_btd_xlsx.py` que os valores persistidos têm 2 casas e são estáveis.
+- [x] 1.5 Atualizar `docs/misc/persistence.md` com as escalas revisadas (PU 6, monetários/quantidade 2, BTD 2), os novos tetos de payload/linhas e a normalização explícita do BTD; verificar que os testes de documentação existentes continuam passando e que a documentação corresponde ao código.
+
+## 2. Schema SQLite e repositório do Tesouro
+
+- [x] 2.1 Adicionar a migration 1 em `src/b3_selic_pre/infrastructure/persistence/migrations.py` criando `source_metadata`, `treasury_products`, `treasury_sales`, `treasury_redemptions`, `treasury_coupons`, `treasury_maturities` e `treasury_inventory`, com chaves, `CHECK`, `FOREIGN KEY` e índices mínimos de data/mês; verificar com testes de migração que o schema é criado, as restrições funcionam e `PRAGMA user_version` chega a 1.
+- [x] 2.2 Expandir `src/b3_selic_pre/application/tesouro/ports.py` com DTOs de metadados e contrato `TesouroRepository` para substituição atômica por origem, leitura de metadados, consultas filtradas e disponibilidade, sem SQL nem `sqlite3`; verificar com testes de importação das portas e `tests/test_architecture.py`.
+- [x] 2.3 Implementar `src/b3_selic_pre/infrastructure/persistence/repositories/tesouro_repository.py` com SQL estático e parâmetros, upsert de produtos, cálculo de `occurrence`, substituição transacional por origem, leituras filtradas de vendas/resgates/estoque (CKAN e BTD) e metadados; verificar com testes de round-trip decimal, preservação de duplicatas, no-op por hash, rollback atômico, isolamento entre origens, ordenação determinística e `tests/test_architecture.py`.
+- [x] 2.4 Criar `build_tesouro_services` em `src/b3_selic_pre/infrastructure/tesouro_factory.py` montando repositório, clientes CKAN/BTD, provider de séries e pré-cálculo, com injeção opcional de `repository=` no padrão das demais fábricas; verificar com testes de integração que a fábrica aceita repositório injetado e que as fábricas existentes continuam inalteradas.
+- [x] 2.5 Documentar em `docs/misc/persistence.md` o schema normalizado, identidade/ocorrência, escalas por coluna, metadados de origem e padrão de repositório do Tesouro; verificar que os testes de documentação e os fragmentos exigidos continuam presentes.
+
+## 3. Importação do cache bruto e integração dos clientes
+
+- [x] 3.1 Implementar o serviço de importação/reprocessamento do Tesouro a partir do cache bruto (CSV de vendas, recompras, cupom, vencimentos, estoque e JSON normalizado do BTD), com hash dos bytes importados, validação integral antes da transação e leitura sem rede; verificar com testes que hash inalterado não reimporta, hash alterado substitui apenas a origem, erro de validação preserva dados/bruto, banco vazio reconstruído do bruto e cache ausente é tratado como origem ausente.
+- [x] 3.2 Integrar `TesouroDiretoClient` e `TesouroBtdClient` em `src/b3_selic_pre/infrastructure/tesouro_cached_client.py` e `tesouro_btd.py` para importar após gravar o cache bruto e ler do repositório, reconstruindo do cache bruto quando necessário; verificar com `tests/test_tesouro_client.py`, `tests/test_tesouro_datasets_client.py`, `tests/test_tesouro_btd_client.py` e testes de falha de persistência preservando bruto com `PersistenceError` distinto de `CommunicationError`.
+- [x] 3.3 Atualizar os composition roots `src/b3_selic_pre/presentation/cli.py`, `src/b3_selic_pre/presentation/gui/launch.py` e o caminho do MCP para usar a fábrica/repositório do Tesouro sem alterar comandos, saídas, metadados ou status; verificar com `tests/test_tesouro_cli.py`, `tests/test_tesouro_datasets_cli.py`, `tests/test_tesouro_mcp.py` e testes headless de apresentação.
+- [x] 3.4 Preservar a sobreposição BTD via repositório: apenas meses posteriores ao maior mês do CKAN, meses coincidentes mantêm CKAN, sem duplicatas, falha do BTD não bloqueia o CKAN, BTD anterior preservado e invalidação afeta apenas a origem/série de estoque; verificar com `tests/test_tesouro_estoque_overlay.py`, `tests/test_tesouro_btd_invalidation.py` e novos testes de integração do repositório.
+- [x] 3.5 Atualizar `docs/misc/datasources.md` e `docs/misc/persistence.md` para distinguir o que permanece em cache bruto (CSV CKAN e JSON normalizado BTD) do que é normalizado/consultado no SQLite; verificar que os links e descrições correspondem ao fluxo implementado.
+
+## 4. Séries analíticas via SQL e equivalência
+
+- [x] 4.1 Implementar provider/serviço headless alimentado pelo repositório para produzir as séries `estoque`, `demanda` e `fluxo` reutilizando taxonomia, percentuais, fluxo líquido, buckets e janelas existentes, com retenção de três anos relativa ao `latest_data_date` e sem datas futuras; verificar com testes headless e de integração que taxonomia, dimensões, totais, percentuais e buckets são preservados.
+- [x] 4.2 Substituir o caminho de snapshots JSON em `src/b3_selic_pre/presentation/tesouro_loaders.py`, `tesouro_precompute.py` e `tesouro_series_loader.py` por consultas ao repositório, mantendo leitura em background, não bloqueio da UI, orientação de `Atualizar`, troca de janela sem rede/parse e sem gravar novos snapshots JSON; verificar com `tests/test_tesouro_loaders.py`, `tests/test_tesouro_precompute.py`, `tests/test_tesouro_series_cache.py`, testes de view-model headless e orçamento de UI inalterado.
+- [x] 4.3 Adicionar testes de equivalência comparando os builders/snapshots legados com as consultas ao repositório para estoque, demanda, fluxo, janelas 14d/3m/12m/3a, retenção de três anos e sobreposição BTD; verificar igualdade exata para demanda/fluxo/estoque CKAN e tolerância documentada (≤ 0,01 ponto percentual) para meses BTD devido à normalização para centavos.
+- [x] 4.4 Documentar em `docs/misc/persistence.md` e `docs/misc/datasources.md` a migração das séries analíticas para consultas SQL, a retenção de três anos, a invalidação por hash e o status legado dos snapshots JSON; verificar que a documentação corresponde ao comportamento implementado.
+
+## 5. Erros, concorrência, guardas e verificação final
+
+- [x] 5.1 Cobrir falha de persistência distinta de falha de fonte, preservação do bruto e dos dados anteriores, serialização de escritores/leitores concorrentes e ordem `ActionLock` → transação curta → liberar em testes de integração do Tesouro; verificar que os testes de falha, concorrência e recuperação passam.
+- [x] 5.2 Verificar as guardas de arquitetura e segurança: `application`/`domain` sem `sqlite3` ou SQL, `sqlite3.connect` apenas em `database.py`, repositório sem SQL dinâmico, migration 1 coberta pela allowlist de DDL de migração e nenhum identificador externo interpolado; verificar com `tests/test_architecture.py` e testes de segurança da persistência.
+- [x] 5.3 Executar `make lint`, `make complexity` e a suíte completa (`make test`), justificando a suíte completa pelas mudanças compartilhadas em constantes, escalas decimais, portas, clientes e composition roots; verificar que todos passam.
+
+## Workflow follow-up
+
+- Abrir pull request com título Conventional Commits (`feat(...): ...`) e creditar o agente com `Assisted-by: opencode`.
+- Após revisão e Squash and Merge, arquivar a change e sincronizar as specs principais.

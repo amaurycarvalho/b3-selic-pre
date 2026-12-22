@@ -123,7 +123,11 @@ def test_invalid_scales_are_rejected():
 
 def test_scale_registry_resolves_fields_and_market_series():
     assert ROUNDING_POLICY == "reject"
-    assert scale_for("tesouro.venda.pu") == 2
+    assert scale_for("tesouro.venda.pu") == 6
+    assert scale_for("tesouro.resgate.pu") == 6
+    assert scale_for("tesouro.estoque.pu") == 6
+    assert scale_for("tesouro.venda.quantidade") == 2
+    assert scale_for("tesouro.estoque_btd.valor_estoque") == 2
     assert scale_for("b3_selic_rates.rate") == 2
     assert scale_for("market_series", "usd_brl") == 4
     with pytest.raises(DecimalCodecError):
@@ -132,6 +136,16 @@ def test_scale_registry_resolves_fields_and_market_series():
         scale_for("market_series")
     with pytest.raises(DecimalCodecError):
         scale_for("market_series", "unknown-series")
+
+
+def test_pu_six_decimal_scale_round_trip_and_rejection():
+    scale = scale_for("tesouro.venda.pu")
+    value = Decimal("15000.123456")
+    scaled = to_scaled(value, scale)
+    assert scaled == 15000123456
+    assert from_scaled(scaled, scale) == value
+    with pytest.raises(DecimalCodecError, match="escala"):
+        to_scaled(Decimal("15000.1234567"), scale)
 
 
 def test_explicit_rounding_requires_mode():

@@ -1,10 +1,11 @@
 # Persistência local (SQLite)
 
-Visão geral da fundação de persistência local do `b3-selic-pre`. Esta etapa
-fornece a base SQLite (conexão, transações, migrações, backup, codec decimal,
-segurança, limites, diagnóstico e fábrica), sem migrar ainda os domínios
-existentes. A aquisição, analytics, GUI e CLI continuam usando os caches atuais
-em arquivo até as fases seguintes.
+Visão geral da persistência local do `b3-selic-pre`. A fundação SQLite
+(conexão, transações, migrações, backup, codec decimal, segurança, limites,
+diagnóstico e fábrica) suporta o domínio Tesouro Direto normalizado, importado
+do cache bruto e consultado por repositório. Os CSVs/JSON de aquisição
+continuam no cache em arquivo; os snapshots JSON analíticos legados não são
+mais gravados pelo caminho padrão.
 
 ## Estrutura de diretórios
 
@@ -34,16 +35,17 @@ Diretórios relacionados:
 
 ## O que fica no SQLite e o que permanece em arquivos
 
-- **SQLite**: dados normalizados e derivados das futuras fases (Tesouro,
-  mercado, SELIC Pré e calendário), schema versionado e metadados relacionais.
-  Nesta change nenhum domínio ainda é migrado e o registro padrão de migrações
-  é vazio; o banco é criado de forma lazy na primeira operação que precisar de
-  persistência.
-- **Arquivos**: os caches brutos originais permanecem fora do banco em
-  `$XDG_CACHE_HOME/b3-selic-pre/`, assim como settings em
-  `~/.config/b3-selic-pre/settings.json` e logs. Nenhum arquivo bruto é
-  armazenado dentro do SQLite; uma falha de persistência não apaga um cache
-  bruto válido.
+- **SQLite**: dados normalizados do Tesouro Direto (`source_metadata`,
+  `treasury_products`, `treasury_sales`, `treasury_redemptions`,
+  `treasury_coupons`, `treasury_maturities`, `treasury_inventory`) e séries
+  analíticas derivadas por consulta. O schema é versionado por `PRAGMA
+  user_version` e a migração 1 é aditiva; o banco é criado de forma lazy na
+  primeira operação que precisar de persistência.
+- **Arquivos**: os CSV/JSON de aquisição do Tesouro (CKAN e BTD normalizado)
+  permanecem fora do banco em `$XDG_CACHE_HOME/b3-selic-pre/tesouro/`, assim
+  como settings em `~/.config/b3-selic-pre/settings.json` e logs. Nenhum
+  arquivo bruto é armazenado dentro do SQLite; uma falha de persistência não
+  apaga um cache bruto válido.
 - **Conexão**: `Database(path=...)` aceita override explícito apenas para testes;
   em produção o caminho deriva somente de `data_base()`. Arquivos SQLite de
   terceiros não são anexados à conexão principal (`SQLITE_LIMIT_ATTACHED=0`).
@@ -150,15 +152,16 @@ Registro de escalas por campo (`FIELD_SCALE_REGISTRY`) e por série para a futur
 
 | Campo/série | Escala (casas decimais) |
 | --- | --- |
-| `tesouro.venda.pu` | 2 |
+| `tesouro.venda.pu` | 6 |
 | `tesouro.venda.quantidade` | 2 |
 | `tesouro.venda.valor` | 2 |
-| `tesouro.resgate.pu` | 2 |
+| `tesouro.resgate.pu` | 6 |
 | `tesouro.resgate.quantidade` | 2 |
 | `tesouro.resgate.valor` | 2 |
-| `tesouro.estoque.pu` | 2 |
+| `tesouro.estoque.pu` | 6 |
 | `tesouro.estoque.quantidade` | 2 |
 | `tesouro.estoque.valor_estoque` | 2 |
+| `tesouro.estoque_btd.valor_estoque` | 2 |
 | `b3_selic_rates.rate` | 2 (híbrido escalado + original) |
 | `market_series` / `usd_brl` | 4 |
 | `market_series` / `gold_brl_g` | 4 |
@@ -166,8 +169,60 @@ Registro de escalas por campo (`FIELD_SCALE_REGISTRY`) e por série para a futur
 | `market_series` / `m2` | 2 |
 
 Escala ausente, desconhecida ou inválida é rejeitada por `scale_for(...)` e
-`validate_scale(...)`. Antes da DDL de cada fase futura, as escalas serão
-confirmadas por profiling read-only dos arquivos brutos.
+`validate_scale(...)`. O profiling dos caches reais do Tesouro confirmou PU com
+até 6 casas e quantidade/valor/valor de estoque com 2 casas. O valor de estoque
+do BTD é normalizado explicitamente para centavos com `quantize_explicit` e
+`ROUND_HALF_UP` antes da persistência, removendo o ruído de ponto flutuante do
+XLSX sem arredondamento implícito no codec.
+
+## Schema normalizado do Tesouro Direto
+
+A migration 1 em `DEFAULT_MIGRATIONS` cria o schema normalizado:
+
+- `source_metadata`: proveniência por origem lógica (`vendas`, `recompra`,
+  `cupom`, `vencimento`, `estoque`, `estoque-btd`), com hashes de conteúdo
+  (`content_sha256`) e do arquivo importado (`import_sha256`), timestamps,
+  contagem, datas, `resource_id`/URL, `reference_month`, publicação e URLs do
+  BTD, além de `schema_version`.
+- `treasury_products`: identidade por `(tipo_titulo, vencimento)`; vencimento
+  vazio representa o agregado do BTD.
+- `treasury_sales`, `treasury_redemptions`, `treasury_coupons` e
+  `treasury_maturities`: valores escalados exatos (`pu_e6`, `quantidade_e2`,
+  `valor_e2`), chaves únicas e `occurrence` para preservar linhas idênticas
+  sem duplicar reimportações.
+- `treasury_inventory`: estoque mensal com discriminador `source`
+  (`ckan`/`btd`), `pu_e6`/`quantidade_e2` nulos apenas no BTD agregado e
+  `valor_estoque_e2`; índices mínimos de data/mês e `(source, mes)`.
+
+`occurrence` é calculada deterministicamente na ordem da origem para linhas
+idênticas; chaves repetidas com valores diferentes já são distinguidas pelos
+demais campos da chave. A substituição é sempre por origem inteira dentro de
+uma transação curta, portanto reimportações não acumulam ocorrências. Upsert de
+produtos preserva linhas compartilhadas entre fontes. `SqliteTesouroRepository`
+(`infrastructure/persistence/repositories/tesouro_repository.py`) implementa a
+porta `TesouroRepository` com SQL estático e parâmetros, sem SQL dinâmico;
+agregações financeiras usam inteiros escalados e conversão `Decimal` na
+aplicação, sem `AVG` e sem `float`. `application`/`domain` não conhecem SQL
+nem `sqlite3`.
+
+A importação (`TesouroImporter`) valida integralmente a origem antes da
+transação, calcula o hash dos bytes brutos e não reimporta quando o hash e as
+linhas já persistidas coincidem. Quando o banco está vazio ou o hash diverge, o
+cache bruto reconstrói a origem sem rede; a falha reverte a transação, preserva
+os dados anteriores e mantém o arquivo bruto. Produtos não são apagados ao
+substituir uma origem. A sobreposição BTD do estoque consulta o repositório e
+acrescenta somente meses estritamente posteriores ao maior mês do CKAN, sem
+duplicar meses coincidentes.
+
+As séries `estoque`, `demanda` e `fluxo` são produzidas por
+`RepositoryTesouroSeriesProvider` a partir de consultas ao repositório,
+reutilizando taxonomia, percentuais, fluxo líquido, buckets e janelas. A
+retenção de três anos é relativa ao `latest_data_date` (incluindo o mês do BTD
+quando mais recente), sem datas futuras; as linhas normalizadas completas
+permanecem no banco. A invalidação é por hash da origem: vendas afetam
+demanda/fluxo, recompra afeta fluxo e estoque/BTD afetam estoque. O caminho
+padrão da GUI/CLI não grava novos snapshots JSON analíticos; os snapshots
+legados permanecem apenas como referência de contrato e testes de equivalência.
 
 ## Limites e segurança
 
@@ -200,9 +255,12 @@ de migrações.
 
 Validação de entradas externas antes da persistência:
 
-- Parser do Tesouro: rejeita `Decimal` não finito, fora da escala (2 casas) ou
-  acima do limite int64 escalado, além de payload acima de 10 MB e mais de
-  100.000 linhas.
+- Parser do Tesouro: rejeita `Decimal` não finito, fora da escala do campo
+  (PU 6 casas; quantidade/valor/valor de estoque 2 casas) ou acima do limite
+  int64 escalado, além de payload acima de 25 MB e mais de 250.000 linhas,
+  tetos com folga sobre o perfil real (vendas ~7,6 MB/103 mil linhas;
+  recompras ~6,6 MB/105 mil linhas). O valor de estoque do BTD é normalizado
+  explicitamente para centavos antes de persistir.
 - Parser da B3: valida formato/tamanho de `rate` (até 32 caracteres), rejeita
   payload acima de 1 MB e mais de 10.000 linhas/registros.
 - Entrada malformada é rejeitada antes de gravar; os arquivos brutos originais
@@ -246,7 +304,10 @@ Serviços de aplicação acessam dados persistidos por contratos `Protocol` em
 As fábricas existentes (`build_calendar_services`, `build_market_services`,
 `build_reserves_services`, `build_m2_services`) continuam funcionando sem
 argumentos extras e aceitam `repository=...` para injeção pelas fases futuras.
-O MCP continua recebendo serviços já montados pelos composition roots.
+`build_tesouro_services` monta repositório, clientes CKAN/BTD, importador,
+provider de séries e pré-cálculo do Tesouro, aceitando `repository=...`,
+`database=...` e adaptadores injetados. O MCP continua recebendo serviços já
+montados pelos composition roots, agora incluindo o repositório do Tesouro.
 
 ## Fora de escopo e limitações
 
@@ -254,6 +315,6 @@ O MCP continua recebendo serviços já montados pelos composition roots.
   ambientes multiusuário com `umask` permissivo é assumido.
 - Sem testes executando o binário PyInstaller; o SQLite empacotado pode variar
   por SO/build e o diagnóstico registra capacidade/limites efetivos.
-- Sem migração de dados de domínio, remoção de caches derivados, schema
-  definitivo das fases 2–5, migrações destrutivas automáticas, ORM, novas
+- Sem remoção física de caches derivados legados (fase 5), remoção automática
+  de snapshots JSON antigos, migração destrutiva automática, ORM, novas
   dependências ou atualização/recompilação do SQLite.

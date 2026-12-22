@@ -91,9 +91,74 @@ def _tesouro_titulo(args: dict[str, object]) -> str | None:
     return value
 
 
+def _repo_of(ctx: ToolContext) -> object | None:
+    repo = ctx.tesouro_repository
+    if repo is None and ctx.tesouro_services is not None:
+        repo = getattr(ctx.tesouro_services, "repository", None)
+    return repo
+
+
+def _ensure_imported(
+    ctx: ToolContext, key: str, hint: str
+) -> None:
+    services = ctx.tesouro_services
+    importer = (
+        getattr(services, "importer", None)
+        if services is not None
+        else None
+    )
+    if importer is None:
+        return
+    try:
+        importer.ensure_source(key)  # type: ignore[attr-defined]
+    except TesouroDataError as exc:
+        raise mcp_services.DomainError(
+            "dados_invalidos", str(exc), hint
+        ) from exc
+
+
+def _repo_metadata(
+    repo: object, key: str
+) -> dict[str, object]:
+    metadata = repo.metadata(key)  # type: ignore[attr-defined]
+    return metadata.as_dict() if metadata is not None else {}
+
+
+_VENDAS_HINT = (
+    "Execute `b3-selic-pre tesouro --no-cache` para atualizar o cache."
+)
+_RESGATES_HINT = (
+    "Execute `b3-selic-pre tesouro-resgates --no-cache` "
+    "para atualizar o cache."
+)
+_ESTOQUE_HINT = (
+    "Execute `b3-selic-pre tesouro-estoque --no-cache` "
+    "para atualizar o cache."
+)
+
+
+def _load_sales_repo(
+    ctx: ToolContext, repo: object
+) -> tuple[list[VendaTesouroDireto], dict[str, object]]:
+    _ensure_imported(ctx, "vendas", _VENDAS_HINT)
+    if not repo.has_sales():  # type: ignore[attr-defined]
+        raise mcp_services.DomainError(
+            "cache_vazio",
+            "Não há cache válido de vendas do Tesouro.",
+            "Execute `b3-selic-pre tesouro` para preparar o cache.",
+        )
+    return (
+        list(repo.read_sales()),  # type: ignore[attr-defined]
+        _repo_metadata(repo, "vendas"),
+    )
+
+
 def _load_tesouro(
     ctx: ToolContext,
 ) -> tuple[list[VendaTesouroDireto], dict[str, object]]:
+    repo = _repo_of(ctx)
+    if repo is not None:
+        return _load_sales_repo(ctx, repo)
     cache = ctx.tesouro_cache
     if cache is None:
         raise mcp_services.DomainError(
@@ -210,9 +275,33 @@ def _cache_factory(ctx: ToolContext) -> object:
     return factory
 
 
+def _load_resgates_repo(
+    ctx: ToolContext, repo: object
+) -> tuple[list[ResgateTesouroDireto], dict[str, object]]:
+    metadata: dict[str, dict[str, object]] = {}
+    for key in RESGATE_KEYS:
+        _ensure_imported(ctx, key, _RESGATES_HINT)
+        stored = repo.metadata(key)  # type: ignore[attr-defined]
+        if stored is not None:
+            metadata[key] = stored.as_dict()
+    if not metadata:
+        raise mcp_services.DomainError(
+            "cache_vazio",
+            "Não há cache de resgates do Tesouro disponível.",
+            "Execute `b3-selic-pre tesouro-resgates` para preparar o cache.",
+        )
+    return (
+        list(repo.read_resgates()),  # type: ignore[attr-defined]
+        combine_metadata(metadata),
+    )
+
+
 def _load_resgates(
     ctx: ToolContext,
 ) -> tuple[list[ResgateTesouroDireto], dict[str, object]]:
+    repo = _repo_of(ctx)
+    if repo is not None:
+        return _load_resgates_repo(ctx, repo)
     factory = _cache_factory(ctx)
     records: list[ResgateTesouroDireto] = []
     metadata: dict[str, dict[str, object]] = {}
@@ -240,9 +329,28 @@ def _load_resgates(
     return records, combine_metadata(metadata)
 
 
+def _load_estoque_repo(
+    ctx: ToolContext, repo: object
+) -> tuple[list[EstoqueTesouroDireto], dict[str, object]]:
+    _ensure_imported(ctx, "estoque", _ESTOQUE_HINT)
+    if not repo.has_inventory_ckan():  # type: ignore[attr-defined]
+        raise mcp_services.DomainError(
+            "cache_vazio",
+            "Não há cache de estoque do Tesouro disponível.",
+            "Execute `b3-selic-pre tesouro-estoque` para preparar o cache.",
+        )
+    return (
+        list(repo.read_inventory_ckan()),  # type: ignore[attr-defined]
+        _repo_metadata(repo, "estoque"),
+    )
+
+
 def _load_estoque(
     ctx: ToolContext,
 ) -> tuple[list[EstoqueTesouroDireto], dict[str, object]]:
+    repo = _repo_of(ctx)
+    if repo is not None:
+        return _load_estoque_repo(ctx, repo)
     factory = _cache_factory(ctx)
     cache = factory("estoque")  # type: ignore[operator]
     cached = cache.read(read_only=True)  # type: ignore[attr-defined]

@@ -32,15 +32,16 @@ class FieldScale:
 
 
 FIELD_SCALE_REGISTRY: dict[str, FieldScale] = {
-    "tesouro.venda.pu": FieldScale(2),
+    "tesouro.venda.pu": FieldScale(6),
     "tesouro.venda.quantidade": FieldScale(2),
     "tesouro.venda.valor": FieldScale(2),
-    "tesouro.resgate.pu": FieldScale(2),
+    "tesouro.resgate.pu": FieldScale(6),
     "tesouro.resgate.quantidade": FieldScale(2),
     "tesouro.resgate.valor": FieldScale(2),
-    "tesouro.estoque.pu": FieldScale(2),
+    "tesouro.estoque.pu": FieldScale(6),
     "tesouro.estoque.quantidade": FieldScale(2),
     "tesouro.estoque.valor_estoque": FieldScale(2),
+    "tesouro.estoque_btd.valor_estoque": FieldScale(2),
     "b3_selic_rates.rate": FieldScale(2),
 }
 

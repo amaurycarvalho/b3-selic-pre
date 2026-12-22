@@ -7,6 +7,7 @@ falham imediatamente; exceções legítimas precisam ser adicionadas em
 """
 
 import ast
+import re
 from pathlib import Path
 
 from tests.architecture_allowlist import EXTERNAL_IMPORTS, LAYER_IMPORTS
@@ -414,4 +415,33 @@ class TestSqlitePersistenceGovernance:
         assert not violations, (
             "A camada application não pode importar sqlite3:\n"
             f"{_format(violations)}"
+        )
+
+_SQL_LITERAL = re.compile(
+    r"\b(SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|"
+    r"DELETE\s+FROM|CREATE\s+TABLE|DROP\s+TABLE)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _sql_literal_violations() -> set[str]:
+    violations: set[str] = set()
+    for module, path in _module_files():
+        if _layer_of(module) not in ("domain", "application"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if _SQL_LITERAL.search(node.value):
+                    violations.add(module)
+                    break
+    return violations
+
+
+class TestNoSqlInPolicies:
+    def test_application_and_domain_have_no_sql_literals(self):
+        violations = _sql_literal_violations()
+        assert not violations, (
+            "SQL deve ficar em infrastructure/persistence: "
+            f"{sorted(violations)}"
         )

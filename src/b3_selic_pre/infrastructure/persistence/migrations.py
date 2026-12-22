@@ -137,6 +137,20 @@ _MARKET_SCHEMA_STATEMENTS: tuple[str, ...] = (
      "last_reference_date TEXT)"),
 )
 
+_RATES_SCHEMA_STATEMENTS: tuple[str, ...] = (
+    ("CREATE TABLE b3_selic_rates ("
+     "reference_date TEXT NOT NULL, "
+     "day_252 INTEGER NOT NULL CHECK (day_252 >= 0), "
+     "day_360 INTEGER NOT NULL CHECK (day_360 >= 0), "
+     "rate_scaled INTEGER NOT NULL, "
+     "rate_original TEXT NOT NULL, "
+     "source TEXT NOT NULL "
+     "CHECK (source IN ('GetList', 'GetDownloadFile')), "
+     "fetched_at TEXT NOT NULL, "
+     "ttl_minutes INTEGER CHECK (ttl_minutes IS NULL OR ttl_minutes > 0), "
+     "PRIMARY KEY (reference_date, day_252, day_360))"),
+)
+
 DEFAULT_MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         1,
@@ -147,6 +161,11 @@ DEFAULT_MIGRATIONS: tuple[Migration, ...] = (
         2,
         _MARKET_SCHEMA_STATEMENTS,
         description="Schema normalizado de séries de mercado e Focus",
+    ),
+    Migration(
+        3,
+        _RATES_SCHEMA_STATEMENTS,
+        description="Schema do histórico de taxas SELIC Pré",
     ),
 )
 

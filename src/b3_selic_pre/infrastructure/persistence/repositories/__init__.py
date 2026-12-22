@@ -8,12 +8,16 @@ from b3_selic_pre.infrastructure.persistence.repositories.base import (
 from b3_selic_pre.infrastructure.persistence.repositories.market_repository import (
     SqliteMarketRepository,
 )
+from b3_selic_pre.infrastructure.persistence.repositories.rates_repository import (
+    SqliteRateRepository,
+)
 from b3_selic_pre.infrastructure.persistence.repositories.tesouro_repository import (
     SqliteTesouroRepository,
 )
 
 __all__ = [
     "SqliteMarketRepository",
+    "SqliteRateRepository",
     "SqliteRepository",
     "SqliteTesouroRepository",
 ]

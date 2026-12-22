@@ -166,9 +166,13 @@ A busca de evolução consulta 5 datas (hoje, 7, 14, 21 e 28 dias atrás) em par
 sem interromper as demais.
 
 Os controles de janela (`30 dias` a `Tudo`) e amostragem (`Semanal`, `Fibonacci`,
-`Quinzenal`, `Mensal`, `Aleatório` e `Mediana`) da aba SELIC Pré leem apenas datas
-do cache local em modo somente leitura; eles não consultam a B3, não gravam cache
-e não alteram o fluxo de carga acima.
+`Quinzenal`, `Mensal`, `Aleatório` e `Mediana`) da aba SELIC Pré leem o
+repositório SQLite local (`b3_selic_rates`) com backfill lazy do cache bruto
+válido e fallback para `rates/*.json`, em modo somente leitura: não consultam a
+B3, não alteram o cache bruto e não mudam o fluxo de carga acima. A janela
+`Tudo` inclui datas persistidas que já saíram da retenção bruta. Entradas
+legadas ou incompletas continuam tratadas como miss e não são importadas nem
+apagadas.
 
 ## Retry e timeouts
 
@@ -387,15 +391,25 @@ vencimentos são eventos contratuais e ficam fora do cálculo.
 
 ## Cache local
 
-As respostas da B3 são cacheadas em disco (ver `disk-cache`), não sendo uma fonte
-externa adicional:
+As respostas da B3 são cacheadas em disco e persistidas no repositório SQLite
+local (ver `disk-cache` e `persistence.md`), não sendo uma fonte externa
+adicional. O cache bruto `rates/*.json` permanece como auditoria e fallback, fora
+do banco; a leitura consulta primeiro o repositório e só busca a B3 quando a
+data não está localmente disponível (exceto `--no-cache`/`force`):
 
-- data corrente respeita TTL configurável (padrão: 6 h / 360 min);
+- data corrente respeita TTL configurável (padrão: 6 h / 360 min), usando
+  `fetched_at`/`ttl_minutes` do repositório e do cache bruto;
 - datas passadas não expiram;
-- apenas resultados não vazios e completos são gravados;
-- entradas vazias, incompletas ou legadas são tratadas como miss e re-buscadas;
+- apenas resultados não vazios, completos e válidos na escala 2 são gravados no
+  cache bruto e no SQLite, preservando o literal original da taxa;
+- entradas vazias, incompletas ou legadas são tratadas como miss e re-buscadas,
+  sem serem ressuscitadas no backfill;
 - entradas antigas com `ttl_minutes: 30` mantêm o TTL gravado e expiram uma
-  última vez antes de serem regravadas com 360 min.
+  última vez antes de serem regravadas com 360 min;
+- o refresh forçado (`force=True`/`--no-cache`) ignora repositório e cache
+  bruto e só atualiza ambos com curva completa e válida;
+- o housekeeping de 365 dias dos arquivos brutos permanece inalterado, mas as
+  curvas já persistidas no repositório continuam consultáveis.
 
 Os rótulos exibidos na GUI são `API B3` (`GetList`), `Arquivo oficial B3`
 (`GetDownloadFile`) e `Histórico B3` (busca de evolução).
@@ -426,8 +440,11 @@ Arquivos relevantes:
 | `infrastructure/b3_download.py` | `GetDownloadFile` e parsing do CSV |
 | `infrastructure/b3_retry.py` | Retry de respostas vazias, falhas transientes e backoff |
 | `infrastructure/b3_client.py` | Seleção de fonte, timeouts e busca histórica |
-| `infrastructure/cached_client.py` | Cache em disco e rótulos de origem |
-| `infrastructure/disk_cache.py` | Persistência e invalidação de entradas |
+| `infrastructure/cached_client.py` | Leitura repository-first, cache em disco, TTL e rótulos de origem |
+| `infrastructure/disk_cache.py` | Persistência e invalidação de entradas brutas |
+| `infrastructure/rates_factory.py` | Composição dos serviços de taxas (banco lazy, repositório, ponte, cliente) |
+| `infrastructure/persistence/rates_importer.py` | Backfill do cache bruto válido para o SQLite |
+| `infrastructure/persistence/rates_bridge.py` | Ponte lazy por assinatura e lock dedicado de taxas |
 | `infrastructure/tesouro_client.py` | Download condicional, retry e validação de corpo |
 | `infrastructure/tesouro_discovery.py` | Descoberta CKAN e seleção de recursos |
 | `infrastructure/tesouro_cache.py` | CSV e metadata por recurso, TTL e escrita atômica |

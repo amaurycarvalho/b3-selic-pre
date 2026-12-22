@@ -17,6 +17,7 @@ from b3_selic_pre.infrastructure.links import open_directory, open_url
 from b3_selic_pre.infrastructure.logging_setup import configure_logging, log_dir
 from b3_selic_pre.infrastructure.m2 import build_m2_services
 from b3_selic_pre.infrastructure.market import build_market_services
+from b3_selic_pre.infrastructure.rates_factory import build_rates_services
 from b3_selic_pre.infrastructure.release_check import fetch_latest_version
 from b3_selic_pre.infrastructure.reserves import build_reserves_services
 from b3_selic_pre.infrastructure.tesouro_factory import (
@@ -69,8 +70,12 @@ def launch_gui(
     tesouro_services = build_tesouro_services(
         calendar=calendar.service
     )
+    rates_services = build_rates_services(
+        client_factory=CachedB3Client,
+        calendar=calendar.service,
+    )
     dependencies = GuiDependencies(
-        client=CachedB3Client(calendar=calendar.service),
+        client=rates_services.client,
         shortcut_exists=shortcut_exists,
         create_shortcut=create_shortcut,
         icon_source=_icon_source,

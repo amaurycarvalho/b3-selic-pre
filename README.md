@@ -130,13 +130,18 @@ sem `float`, opções defensivas/limites e diagnóstico pela CLI
 - **O que fica em arquivos**: os caches brutos continuam em
   `$XDG_CACHE_HOME/b3-selic-pre/` (`rates/`, `tesouro/`, `market/`,
   `calendar/`), fora do banco, junto com settings e logs. Nenhum dado bruto é
-  armazenado no SQLite; nesta fase nenhum domínio foi migrado e a inicialização
-  é lazy/migrada no primeiro uso.
+  armazenado no SQLite; as migrações 1–3 são aditivas e a inicialização é
+  lazy/migrada no primeiro uso. O histórico de taxas SELIC Pré fica em
+  `b3_selic_rates`, importado lazy do cache bruto válido (`rates/*.json`) sem
+  modificar os arquivos; o cache bruto permanece como auditoria e fallback, e as
+  curvas persistidas sobrevivem ao housekeeping.
 - **Portas e repositórios**: serviços de aplicação dependem de contratos
   `Protocol` em `src/b3_selic_pre/application/<domínio>/ports.py`; adaptadores
   ficam em `src/b3_selic_pre/infrastructure/persistence/repositories/` e são
   injetados pelas fábricas (`PersistenceFactory` e `build_*_services`, que
   aceitam `repository=...`). SQL e `sqlite3` não aparecem em `application`.
+  Tesouro Direto, mercado/Focus e taxas SELIC Pré são lidos repository-first por
+  GUI, CLI e MCP, com fallback para os caches brutos válidos.
 
 Detalhes de conexão/transação, migrações, backup/recuperação, escalas decimais,
 limites/segurança e diagnóstico estão em
@@ -146,7 +151,8 @@ limites/segurança e diagnóstico estão em
 
 O comando `b3-selic-pre mcp` inicia um servidor MCP via `stdio`, somente
 leitura, para agentes externos consultarem curva, Tesouro Direto, mercado,
-reservas, M2 e feriados usando o cache local.
+reservas, M2 e feriados usando o repositório SQLite local com backfill lazy e
+fallback para o cache bruto.
 
 ```bash
 ./b3-selic-pre-linux mcp                 # atende usando o cache existente
@@ -189,10 +195,11 @@ A janela principal organiza o conteúdo em abas:
 - **Sobre**: informações do aplicativo, funcionalidades, comandos, servidor MCP
   e acesso ao repositório e logs.
 
-Na evolução da curva, os comboboxes de janela e amostragem apenas
-selecionam curvas já existentes no cache local (leitura somente leitura); a
-carga das cinco datas atuais na B3 permanece inalterada. A cópia de dados e
-a análise lateral continuam usando o histórico completo carregado.
+Na evolução da curva, os comboboxes de janela e amostragem selecionam curvas do
+repositório SQLite local (com backfill lazy do cache bruto válido e fallback
+somente leitura), incluindo datas persistidas mais antigas na janela `Tudo`; a
+carga das cinco datas atuais na B3 permanece inalterada. A cópia de dados e a
+análise lateral continuam usando o histórico completo carregado.
 
 As abas e sub-abas são construídas sob demanda, na primeira exibição. Na
 primeira abertura, apenas o cache local é lido; use `Atualizar` para buscar

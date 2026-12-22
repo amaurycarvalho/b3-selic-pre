@@ -25,8 +25,15 @@ from b3_selic_pre.infrastructure.persistence.migrations import (
     Migration,
     apply_migrations,
 )
+from b3_selic_pre.infrastructure.persistence.rates_bridge import (
+    RateHistoryBridge,
+)
+from b3_selic_pre.infrastructure.persistence.rates_importer import (
+    RateHistoryImporter,
+)
 from b3_selic_pre.infrastructure.persistence.repositories import (
     SqliteMarketRepository,
+    SqliteRateRepository,
 )
 from b3_selic_pre.infrastructure.persistence.transaction import (
     transaction,
@@ -41,7 +48,10 @@ __all__ = [
     "MarketRepositoryBridge",
     "Migration",
     "PersistenceFactory",
+    "RateHistoryBridge",
+    "RateHistoryImporter",
     "SqliteMarketRepository",
+    "SqliteRateRepository",
     "apply_migrations",
     "build_diagnostics",
     "build_persistence_factory",

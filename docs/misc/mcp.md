@@ -3,11 +3,13 @@
 O `b3-selic-pre` expõe a curva SELIC Pré a agentes externos por um servidor
 [MCP](https://modelcontextprotocol.io) via `stdio`.
 
-O servidor é **somente leitura** durante o atendimento: ele lê o cache local e
-o settings da aplicação, e não consulta a B3/CVM, não baixa dados, não extrai
-dados e não grava estado. A preparação opcional na inicialização é a única etapa
-que pode carregar dados da B3; ela não é uma tool e não pode ser chamada pelo
-protocolo.
+O servidor é **somente leitura** durante o atendimento: ele lê o repositório
+SQLite local de taxas (com backfill lazy a partir do cache bruto válido e
+fallback para `rates/*.json`) e o settings da aplicação, e não consulta a
+B3/CVM, não baixa dados, não extrai dados e não grava estado. O backfill lazy só
+pode gravar no banco SQLite; os arquivos brutos permanecem intactos. A
+preparação opcional na inicialização é a única etapa que pode carregar dados da
+B3; ela não é uma tool e não pode ser chamada pelo protocolo.
 
 ## Requisitos
 
@@ -545,8 +547,9 @@ $XDG_CONFIG_HOME/b3-selic-pre/settings.json          # data_referencia
 
 Em Linux sem variáveis XDG, os caminhos ficam em `~/.cache` e `~/.config`.
 
-O servidor lê o cache em modo somente leitura. Entradas ausentes, vencidas,
-corrompidas ou incompletas são tratadas como miss; nenhum arquivo é removido ou
+O servidor lê o repositório SQLite e o cache bruto em modo somente leitura. As
+datas listadas incluem o histórico persistido que pode ser mais antigo que a
+retenção bruta, preservando `cached_at`, origem e contagens; entradas ausentes, vencidas,corrompidas ou incompletas são tratadas como miss; nenhum arquivo é removido ou
 alterado durante o atendimento.
 
 ## Docker

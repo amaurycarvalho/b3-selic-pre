@@ -51,7 +51,7 @@ Executar sem argumentos é equivalente a `gui`.
 | Parâmetro                     | Comandos                             | Descrição                                        |
 | ----------------------------- | ------------------------------------ | ------------------------------------------------ |
 | `--data AAAA-MM-DD`           | `consultar`, `atualizar`, `exportar`, `mcp` | Data de referência. Padrão: data local corrente. |
-| `--no-cache`                  | `consultar`, `atualizar`, `exportar`, `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `mercado`, `reservas`, `m2` | Ignora o cache em disco e força uma verificação. |
+| `--no-cache`                  | `consultar`, `atualizar`, `exportar`, `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `mercado`, `reservas`, `m2` | Ignora repositório/cache locais e força uma verificação na fonte. |
 | `--curva curta\|longa\|ambas` | `consultar`, `exportar`              | Representação da curva.                          |
 | `--titulo T`                  | `tesouro`, `tesouro-resgates`, `tesouro-estoque` | Filtro parcial por título, sem caixa/acentos. |
 | `--inicio`                    | `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `mercado`, `reservas`, `m2` | Início inclusivo (data ou mês, conforme o comando). |
@@ -106,6 +106,15 @@ b3-selic-pre consultar --data 2026-06-10 --curva longa
 b3-selic-pre consultar --data 2026-06-10 --curva ambas
 b3-selic-pre consultar --data 2026-06-10 --no-cache
 ```
+
+A leitura de taxas é repository-first: consulta o histórico SQLite local
+(`b3_selic_rates`), reconstruindo-o lazy a partir do cache bruto válido
+(`rates/*.json`) e usando o bruto como fallback quando necessário. A data
+corrente respeita o TTL configurado; datas passadas não expiram. `--no-cache`
+ignora repositório e cache, busca a B3 e só atualiza ambos com curva completa e
+válida; falhas de persistência são registradas sem descartar o cache bruto nem o
+resultado adquirido. Os rótulos de origem permanecem `API B3` (`GetList`),
+`Arquivo oficial B3` (`GetDownloadFile`) e `Histórico B3` (evolução).
 
 Exemplo de saída bruta:
 
@@ -336,8 +345,8 @@ b3-selic-pre mcp --data 2026-06-10
 b3-selic-pre mcp --atualizar --data 2026-06-10
 ```
 
-Inicia o servidor MCP via `stdio`, usando apenas o cache local durante o
-atendimento. `--atualizar` carrega a data de hoje antes de atender; `--data`
+Inicia o servidor MCP via `stdio`, usando o repositório SQLite local de taxas
+com backfill lazy e fallback para o cache bruto durante o atendimento. `--atualizar` carrega a data de hoje antes de atender; `--data`
 carrega a data informada. Quando ambos são usados, há uma única carga com a data
 informada.
 

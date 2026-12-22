@@ -13,13 +13,13 @@ from b3_selic_pre import __version__
 from b3_selic_pre.infrastructure.action_lock import ActionLock
 from b3_selic_pre.infrastructure.cached_client import CachedB3Client
 from b3_selic_pre.infrastructure.desktop import create_shortcut
-from b3_selic_pre.infrastructure.disk_cache import DiskCache
 from b3_selic_pre.infrastructure.logging_setup import (
     LOG_ACTIVE_NAME,
     configure_logging,
     configure_stderr_logging,
     log_dir,
 )
+from b3_selic_pre.infrastructure.rates_factory import build_rates_services
 from b3_selic_pre.infrastructure.tesouro_cache import (
     TesouroCache,
     default_tesouro_lock_path,
@@ -114,11 +114,15 @@ def _run_mcp(args: argparse.Namespace, settings: Settings) -> int:
     tesouro_services = build_tesouro_services(
         calendar=calendar.service
     )
+    rates_services = build_rates_services(
+        client_factory=CachedB3Client,
+        calendar=calendar.service,
+    )
     return run_mcp_command(
         args,
         settings,
-        cache=DiskCache(),
-        client_factory=lambda: CachedB3Client(calendar=calendar.service),
+        cache=rates_services.cache_reader,
+        client_factory=lambda: rates_services.client,
         lock_factory=lambda: ActionLock(on_wait=_wait_message),
         tesouro_cache=TesouroCache(calendar=calendar.service),
         tesouro_cache_factory=lambda resource: TesouroCache(
@@ -195,7 +199,11 @@ def _dispatch_curve(
     if args.comando not in ("consultar", "atualizar", "exportar"):
         return None
     calendar = _calendar_services()
-    client = CachedB3Client(calendar=calendar.service)
+    services = build_rates_services(
+        client_factory=CachedB3Client,
+        calendar=calendar.service,
+    )
+    client = services.client
     if args.comando == "consultar":
         return cli_commands.consultar(args, client, calendar.service)
     if args.comando == "atualizar":

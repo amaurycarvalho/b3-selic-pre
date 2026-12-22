@@ -5,11 +5,12 @@ Visão geral da persistência local do `b3-selic-pre`. A fundação SQLite
 diagnóstico e fábrica) suporta o domínio Tesouro Direto normalizado, o catálogo
 uniforme de séries de mercado (`market_series`), as observações exatas
 (`market_observations`), as expectativas Focus (`focus_expectations`) e o estado
-de importação incremental (`market_import_state`), importados do cache bruto e
-consultados por repositório. Os CSVs/JSON de aquisição continuam no cache em
-arquivo; os snapshots JSON analíticos legados do Tesouro não são mais gravados
-pelo caminho padrão e os artefatos pré-calculados de mercado permanecem nesta
-fase.
+de importação incremental (`market_import_state`), além do histórico de taxas
+SELIC Pré (`b3_selic_rates`), importados do cache bruto e consultados por
+repositório. Os CSVs/JSON de aquisição continuam no cache em arquivo, inclusive
+`rates/*.json` como auditoria e fallback; os snapshots JSON analíticos legados do
+Tesouro não são mais gravados pelo caminho padrão e os artefatos pré-calculados
+de mercado permanecem nesta fase.
 
 ## Estrutura de diretórios
 
@@ -44,9 +45,10 @@ Diretórios relacionados:
   `treasury_coupons`, `treasury_maturities`, `treasury_inventory`) e séries
   analíticas derivadas por consulta; séries de mercado (`market_series`,
   `market_observations`), expectativas Focus (`focus_expectations`) e estado
-  incremental (`market_import_state`). O schema é versionado por `PRAGMA
-  user_version`; as migrações 1 e 2 são aditivas e o banco é criado de forma
-  lazy na primeira operação que precisar de persistência.
+  incremental (`market_import_state`); histórico de taxas SELIC Pré
+  (`b3_selic_rates`). O schema é versionado por `PRAGMA user_version`; as
+  migrações 1, 2 e 3 são aditivas e o banco é criado de forma lazy na primeira
+  operação que precisar de persistência.
 - **Arquivos**: os CSV/JSON de aquisição do Tesouro (CKAN e BTD normalizado)
   permanecem fora do banco em `$XDG_CACHE_HOME/b3-selic-pre/tesouro/`, assim
   como settings em `~/.config/b3-selic-pre/settings.json` e logs. Nenhum
@@ -92,6 +94,8 @@ pendentes são aplicadas, em ordem, dentro de uma transação:
 - Migrações marcadas com `destructive=True` não rodam automaticamente.
 - A inicialização é idempotente e suporta GUI e CLI concorrentes sem estado
   parcialmente migrado.
+- A migration 3 (`b3_selic_rates`) é aditiva e não destrutiva; reaplicar as
+  migrações mantém `user_version = 3` e preserva os dados existentes.
 
 ## Backup, restauração e recuperação
 
@@ -143,7 +147,12 @@ conversão decimal, sem `float` e sem arredondamento silencioso:
 - `to_text` / `from_text`: `Decimal` ↔ `TEXT` canônico em ponto fixo, para
   precisão variável.
 - `to_hybrid` / `from_hybrid`: par `scaled` + `original` consistente, reservado
-  a `b3_selic_rates.rate`.
+  a `b3_selic_rates.rate`, mantendo a semântica canônica do codec.
+- `rate_codec.encode_rate_literal` / `decode_rate_literal`: validação híbrida
+  do literal recebido (escala 2, sem arredondamento, rejeitando não finito,
+  excesso de casas, formato inválido e overflow) e preservação do literal
+  original (`13,65`, `14,90`, `10.0`) para leitura sem alterar `to_hybrid` /
+  `from_hybrid`.
 - `REAL` fica restrito a derivados explicitamente aproximados
   (percentuais/gráficos e projeções estatísticas), nunca a valores financeiros.
 
@@ -249,6 +258,66 @@ permanecem no banco. A invalidação é por hash da origem: vendas afetam
 demanda/fluxo, recompra afeta fluxo e estoque/BTD afetam estoque. O caminho
 padrão da GUI/CLI não grava novos snapshots JSON analíticos; os snapshots
 legados permanecem apenas como referência de contrato e testes de equivalência.
+
+## Schema do histórico de taxas SELIC Pré (migration 3)
+
+A migration 3 cria `b3_selic_rates`:
+
+- `reference_date TEXT NOT NULL` (AAAA-MM-DD), `day_252 INTEGER NOT NULL
+  CHECK (day_252 >= 0)` e `day_360 INTEGER NOT NULL CHECK (day_360 >= 0)`.
+- `rate_scaled INTEGER NOT NULL` na escala 2 e `rate_original TEXT NOT NULL`
+  com o literal exato recebido; a leitura reconstrói `RateRecord` com o literal
+  original e ordena por `day_252`.
+- `source TEXT NOT NULL CHECK (source IN ('GetList', 'GetDownloadFile'))`,
+  `fetched_at TEXT NOT NULL` e `ttl_minutes INTEGER` positivo ou nulo.
+- Chave primária `(reference_date, day_252, day_360)` garantindo unicidade por
+  data e prazo; não há índices extras nesta fase.
+
+`ttl_minutes` é o TTL aplicável à data corrente (datas passadas usam `NULL` e
+nunca expiram). A expiração só é aplicada à data de hoje usando `fetched_at`
+como referência e tanto o TTL armazenado quanto o TTL solicitado pelo cliente;
+`fetched_at` ausente ou inválido na data corrente é tratado como expirado. A
+validação da curva é integral antes da transação: lista não vazia, datas ISO,
+prazos únicos e não negativos, origem permitida, `ttl_minutes` válido e taxas na
+escala 2 com literal preservado. A gravação substitui toda a curva da data em
+uma única transação `BEGIN IMMEDIATE`; falha reverte e preserva a curva
+anterior.
+
+`SqliteRateRepository` (`infrastructure/persistence/repositories/
+rates_repository.py`) implementa a porta `RateHistoryRepository` de
+`application/selic_pre/ports.py` com SQL estático e parametrizado: leitura por
+data e lista de datas (`read_curve`, `read_curves`), intervalo inclusivo e
+listagem de metadados (`read_dates`, `read_entries`), consulta por prazo
+(`read_by_day_252`, `read_by_day_360`), `latest_date` e `replace_curve`
+atômico. As consultas retornam curvas ordenadas por `day_252`, metadados com
+contagem/`fetched_at`/origem e pontos de prazo com data e origem. `application` e
+`domain` não conhecem SQL nem `sqlite3`.
+
+A leitura repository-first do cliente de taxas, da evolução e do MCP aplica TTL
+somente à data corrente, cai para o cache bruto válido quando o repositório não
+tem a data e usa `PersistenceError` (distinto de `CommunicationError`/erro de
+fonte) para falhas de persistência. Falha de escrita após aquisição válida
+preserva o cache bruto e o resultado adquirido, reverte a transação e é
+registrada em log sem rebaixar a resposta.
+
+## Importação do histórico válido e ponte lazy
+
+`RateHistoryImporter` em `infrastructure/persistence/rates_importer.py` lê
+`rates/*.json` sem modificar os arquivos e importa somente entradas válidas:
+`schema_version` 2, `complete = true`, `expected_count` igual à quantidade de
+registros, `source` permitido, `cached_at` ISO válido, `ttl_minutes` válido e
+taxas na escala 2. Arquivos legados (sem `schema_version`/`complete`),
+incompletos, malformados ou inválidos são tratados como miss, não são
+importados e permanecem intactos. A importação preserva a origem, o
+`cached_at` como `fetched_at` e o TTL do cache.
+
+`RateHistoryBridge` (`infrastructure/persistence/rates_bridge.py`) reconstrói o
+repositório de forma lazy pela assinatura dos arquivos brutos (caminho, tamanho
+e `mtime_ns`), sem reimportar a cada leitura. O backfill usa um lock dedicado de
+taxas fora de `action.lock`, nunca apaga datas do SQLite ausentes do cache bruto
+e não altera o cache bruto; por isso o histórico persistido sobrevive ao
+housekeeping de 365 dias dos arquivos antigos. Reimportações idênticas não
+reescrevem a curva, e escritas do cliente atualizam a assinatura da ponte.
 
 ## Catálogo de séries e fontes de mercado
 
@@ -406,7 +475,8 @@ o banco de produção).
 
 Serviços de aplicação acessam dados persistidos por contratos `Protocol` em
 `src/b3_selic_pre/application/<domínio>/ports.py` (`TesouroRepository`,
-`MarketRepository`, `ReservesRepository`, `M2Repository` e o já existente
+`MarketRepository`, `ReservesRepository`, `M2Repository`,
+`RateHistoryRepository` em `application/selic_pre/ports.py` e o já existente
 `HolidayRepository`). As portas de mercado expõem DTOs de observação, estado de
 importação e expectativa Focus, com catálogo, leitura por série/fonte/janela/data,
 gravação/importação e leitura/gravação de Focus, sem SQL nem `sqlite3`.
@@ -423,15 +493,21 @@ SQL vive em `application`/`domain`.
 - `migrations=...` opcional para compor a inicialização em testes.
 
 As fábricas (`build_calendar_services`, `build_market_services`,
-`build_reserves_services`, `build_m2_services`) continuam aceitando
-`repository=...` e `database=...` para injeção em testes; as fábricas de
+`build_reserves_services`, `build_m2_services`, `build_rates_services`)
+continuam aceitando `repository=...` e `database=...` para injeção em testes; as fábricas de
 mercado, reservas e M2 montam por padrão um `SqliteMarketRepository` lazy
 (banco sem inicializar até o uso) e a ponte repository-first, preservando os
 composition roots da GUI, CLI e MCP. `build_tesouro_services` monta repositório,
 clientes CKAN/BTD, importador, provider de séries e pré-cálculo do Tesouro,
-aceitando `repository=...`, `database=...` e adaptadores injetados. O MCP
-continua recebendo serviços já montados pelos composition roots, agora incluindo
-os repositórios do Tesouro e de mercado.
+aceitando `repository=...`, `database=...` e adaptadores injetados.
+`build_rates_services` (`infrastructure/rates_factory.py`) monta banco lazy,
+`SqliteRateRepository`, `RateHistoryImporter`/`RateHistoryBridge`, `DiskCache`,
+`CachedB3Client` com repositório injetado e o adaptador repository-first de
+leitura do MCP, aceitando `repository=`, `database=`, `cache_dir=` e adaptadores
+falsos; `CachedB3Client(cache_dir=...)` sem repositório continua funcionando
+apenas com o cache bruto. O MCP continua recebendo serviços já montados pelos
+composition roots, agora incluindo os repositórios do Tesouro, de mercado e de
+taxas.
 
 ## Fora de escopo e limitações
 

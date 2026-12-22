@@ -49,6 +49,7 @@
 
 - [ ] 8.1 Criar a fábrica de persistência em `src/b3_selic_pre/infrastructure/persistence/factory.py` com criação lazy/migração no primeiro uso e injeção de `Database`/repositórios; verificar em `tests/test_persistence_integration.py` que fábricas existentes continuam funcionando e aceitam repositório injetado.
 - [ ] 8.2 Documentar em `docs/misc/persistence.md` e `README.md` a estrutura de diretórios, o que fica no SQLite e o que permanece em arquivos, e o padrão de portas/repositórios; verificar que a documentação corresponde aos caminhos e comandos implementados.
+- [ ] 8.3 Consolidar `docs/misc/persistence.md` com a visão geral da base SQLite (localização, conexão/transação, migrações, backup/recuperação, escalas decimais, limites/segurança e diagnóstico) e adicionar referência a esse arquivo em `CONTRIBUTING.md` e `docs/misc/datasources.md`; verificar que os links apontam para `docs/misc/persistence.md` e que o conteúdo corresponde ao implementado.
 
 ## 9. Verificação de integração
 

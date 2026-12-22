@@ -52,6 +52,7 @@ Substitua `b3-selic-pre-linux` pelo nome do arquivo da sua plataforma.
 ./b3-selic-pre-linux mercado --prever --saida exports/
 ./b3-selic-pre-linux reservas --janela 3a --formato json
 ./b3-selic-pre-linux reservas --atualizar --saida exports/
+./b3-selic-pre-linux diagnostico                   # diagnóstico SQLite em JSON
 ./b3-selic-pre-linux criar-atalho                  # criar atalho no desktop (Linux)
 ./b3-selic-pre-linux --help                       # exibir ajuda
 ./b3-selic-pre-linux --version                    # exibir versão
@@ -73,6 +74,7 @@ A CLI usa subcomandos de verbo. Os principais são:
 | `reservas`         | Consulta ou exporta as reservas internacionais do BCB SGS 13621 (`--inicio`, `--fim`, `--janela`, `--formato`, `--indicadores`, `--saida`, `--no-cache`, `--atualizar`).                      |
 | `m2`               | Consulta ou exporta o agregado monetário M2 do BCB (`--inicio`, `--fim`, `--janela 6m\|1a\|3a\|5a\|10a`, `--formato`, `--indicadores`, `--base-100`, `--saida`, `--no-cache`, `--atualizar`). |
 | `feriados`         | Lista, consulta ou exporta o calendário de feriados nacionais da ANBIMA (`--ano`, `--data`, `--formato`, `--saida`, `--atualizar`).                                                           |
+| `diagnostico`      | Exibe em JSON o diagnóstico efetivo do SQLite (alias `diagnostico-sqlite`).                                                                                                                   |
 | `mcp`              | Inicia o servidor MCP via `stdio`, somente leitura.                                                                                                                                           |
 | `gui`              | Abre a interface gráfica (também é o padrão sem argumentos).                                                                                                                                  |
 | `criar-atalho`     | Cria o atalho no desktop e no menu de aplicações.                                                                                                                                             |
@@ -111,11 +113,53 @@ lista feriados por ano, informa se uma data é dia útil e exporta em CSV/JSON.
 Consulte [Linha de Comando (CLI)](docs/misc/cli.md) para parâmetros, formatos de
 exportação, regras de `--saida`, validação de data, logging e códigos de retorno.
 
+### Persistência local (SQLite)
+
+A fundação de persistência local usa um único banco SQLite versionado por
+`PRAGMA user_version`, com conexão centralizada (`foreign_keys=ON`, `WAL`,
+`busy_timeout=5000`), transações curtas, migrações append-only, backup via
+`Connection.backup()`, verificação `PRAGMA integrity_check`, codec decimal exato
+sem `float`, opções defensivas/limites e diagnóstico pela CLI
+(`b3-selic-pre diagnostico`).
+
+- **Banco**: `<data_base>/b3-selic-pre/database/b3-selic-pre.db`, onde
+  `data_base()` segue a política XDG por plataforma (`$XDG_DATA_HOME` ou
+  `~/.local/share` no Linux, `%LOCALAPPDATA%` no Windows,
+  `~/Library/Application Support` no macOS). Backups em
+  `<data_base>/b3-selic-pre/database/backups/` via `Connection.backup()`;
+  restauração valida o backup e preserva o banco atual como `.pre-restore`.
+- **SQLite (durável)**: Tesouro Direto, séries de mercado/Focus, reservas, M2,
+  histórico SELIC Pré (`b3_selic_rates`), feriados (`holiday_years`, `holidays`)
+  e carimbo do cache bruto (`raw_cache_state`). As migrações 1–4 são aditivas e
+  a inicialização é lazy/migrada no primeiro uso; o histórico normalizado não é
+  apagado automaticamente (exceto a janela de três anos do calendário).
+- **Arquivos**: os caches brutos ficam em `$XDG_CACHE_HOME/b3-selic-pre/`
+  (`rates/`, `tesouro/`, `market/raw/`, `calendar/`), fora do banco, junto com
+  o artefato pré-calculado de mercado (`market/precomputed/`), settings e logs.
+  Após a persistência verificada, os brutos têm TTL de graça de 30 dias (90
+  dias para M2 e snapshots mensais) e podem ser removidos pelo housekeeping sob
+  lock; após expirar, a recuperação depende do SQLite/backup. Reservas e M2 não
+  usam artefatos derivados; o caminho padrão do Tesouro não grava nem lê
+  snapshots analíticos JSON legados.
+- **Portas e repositórios**: serviços de aplicação dependem de contratos
+  `Protocol` em `src/b3_selic_pre/application/<domínio>/ports.py`; adaptadores
+  ficam em `src/b3_selic_pre/infrastructure/persistence/repositories/` e são
+  injetados pelas fábricas (`PersistenceFactory` e `build_*_services`, que
+  aceitam `repository=...`). SQL e `sqlite3` não aparecem em `application`.
+  Tesouro Direto, mercado/Focus, reservas, M2, taxas SELIC Pré e feriados são
+  lidos repository-first por GUI, CLI e MCP, com fallback para os caches brutos
+  válidos.
+
+Detalhes de conexão/transação, migrações, backup/recuperação, escalas decimais,
+limites/segurança e diagnóstico estão em
+[docs/misc/persistence.md](docs/misc/persistence.md).
+
 ### Servidor MCP
 
 O comando `b3-selic-pre mcp` inicia um servidor MCP via `stdio`, somente
 leitura, para agentes externos consultarem curva, Tesouro Direto, mercado,
-reservas, M2 e feriados usando o cache local.
+reservas, M2 e feriados usando o repositório SQLite local com backfill lazy e
+fallback para o cache bruto.
 
 ```bash
 ./b3-selic-pre-linux mcp                 # atende usando o cache existente
@@ -158,10 +202,11 @@ A janela principal organiza o conteúdo em abas:
 - **Sobre**: informações do aplicativo, funcionalidades, comandos, servidor MCP
   e acesso ao repositório e logs.
 
-Na evolução da curva, os comboboxes de janela e amostragem apenas
-selecionam curvas já existentes no cache local (leitura somente leitura); a
-carga das cinco datas atuais na B3 permanece inalterada. A cópia de dados e
-a análise lateral continuam usando o histórico completo carregado.
+Na evolução da curva, os comboboxes de janela e amostragem selecionam curvas do
+repositório SQLite local (com backfill lazy do cache bruto válido e fallback
+somente leitura), incluindo datas persistidas mais antigas na janela `Tudo`; a
+carga das cinco datas atuais na B3 permanece inalterada. A cópia de dados e a
+análise lateral continuam usando o histórico completo carregado.
 
 As abas e sub-abas são construídas sob demanda, na primeira exibição. Na
 primeira abertura, apenas o cache local é lido; use `Atualizar` para buscar

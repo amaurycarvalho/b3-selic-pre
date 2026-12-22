@@ -99,10 +99,6 @@ class MarketPrecomputeCache:
             return None
         return data if isinstance(data, dict) else None
 
-    def read_derived(self: MarketPrecomputeCache, key: str) -> dict[str, object] | None:
-        """Read a derived series for ``key`` when present."""
-        return self._read_payload(self.derived_path(key), key)
-
     def read_artifact(self: MarketPrecomputeCache, key: str) -> dict[str, object] | None:
         """Read a precomputed artifact for ``key`` when present."""
         return self._read_payload(self.artifact_path(key), key)
@@ -141,17 +137,6 @@ class MarketPrecomputeCache:
             self.manifest_path,
             json.dumps(manifest, ensure_ascii=False),
         )
-
-    def write_derived(
-        self: MarketPrecomputeCache,
-        key: str,
-        payload: dict[str, object],
-        sources: Mapping[str, str],
-        latest_data_date: str,
-    ) -> None:
-        """Write a derived series atomically and update the manifest."""
-        self._write_json(self.derived_path(key), payload)
-        self._update_manifest(key, sources, latest_data_date)
 
     def write_artifact(
         self: MarketPrecomputeCache,

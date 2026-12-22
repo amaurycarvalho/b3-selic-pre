@@ -7,6 +7,10 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
+from b3_selic_pre.application.market.catalog import SERIES_RESERVES_USD
+from b3_selic_pre.application.market.repository_reads import (
+    observations_to_quotes,
+)
 from b3_selic_pre.application.reserves.config import (
     ReservesConfig,
     meses_janela,
@@ -19,7 +23,6 @@ from b3_selic_pre.application.reserves.payloads import (
 from b3_selic_pre.application.reserves.series import (
     incremental_start,
     merge_points,
-    points_hash,
     retained_points,
     shift_months,
     snapshot_hash,
@@ -29,6 +32,7 @@ from b3_selic_pre.domain.reserves import FONTE_RESERVAS
 from b3_selic_pre.presentation.logging_utils import log_exception_once
 
 RESERVES_SOURCE = "bcb_sgs_13621"
+RESERVES_SERIES = SERIES_RESERVES_USD
 
 logger = logging.getLogger(__name__)
 
@@ -57,14 +61,42 @@ class ReservesTabController:
     def _raw(self: ReservesTabController) -> object:
         return self.services.raw  # type: ignore[attr-defined]
 
-    def _precompute(self: ReservesTabController) -> object:
-        return self.services.precompute  # type: ignore[attr-defined]
-
     def _source(self: ReservesTabController) -> object:
         return self.services.source  # type: ignore[attr-defined]
 
+    def _repository_points(
+        self: ReservesTabController,
+    ) -> list[MarketQuote] | None:
+        repository = getattr(self.services, "repository", None)
+        if repository is None or not hasattr(
+            repository, "read_observations"
+        ):
+            return None
+        bridge = getattr(self.services, "bridge", None)
+        if bridge is not None and hasattr(bridge, "ensure_ready"):
+            try:
+                bridge.ensure_ready(repository)
+            except Exception as exc:
+                logger.warning(
+                    "Falha ao reconstruir reservas no repositório: %s", exc
+                )
+                return None
+        try:
+            rows = repository.read_observations(RESERVES_SERIES)  # type: ignore[attr-defined]
+        except Exception as exc:
+            logger.warning(
+                "Falha ao ler reservas do repositório: %s", exc
+            )
+            return None
+        if not rows:
+            return None
+        return observations_to_quotes(rows)
+
     def snapshot_points(self: ReservesTabController) -> list[MarketQuote]:
-        """Read the normalized snapshot without touching the network."""
+        """Read normalized points repository-first, falling back to raw."""
+        repository_points = self._repository_points()
+        if repository_points is not None:
+            return repository_points
         return self._raw().read_snapshot_points(RESERVES_SOURCE)
 
     def _latest(
@@ -140,20 +172,8 @@ class ReservesTabController:
             self._window(self._today(), meses_janela("12m"))
         )
 
-    def load_precomputed_only(
-        self: ReservesTabController,
-    ) -> dict[str, Any] | None:
-        """Read only the artifact matching the current snapshot hash."""
-        points = self.snapshot_points()
-        if not points:
-            return None
-        return self._precompute().read_artifact(self._key(points))
-
     def load_cache_only(self: ReservesTabController) -> dict[str, Any]:
-        """Load the artifact or compute the payload from cache, offline."""
-        artifact = self.load_precomputed_only()
-        if artifact is not None:
-            return artifact
+        """Build the payload from the repository, offline, without artifacts."""
         points = self.snapshot_points()
         if not points:
             return self._empty()
@@ -161,7 +181,8 @@ class ReservesTabController:
 
     def _fetch_start(self: ReservesTabController, force: bool) -> str:
         today = self._today()
-        last = self._raw().snapshot_last_date(RESERVES_SOURCE)
+        existing = self.snapshot_points()
+        last = existing[-1].data if existing else None
         if force or last is None:
             return shift_months(date.fromisoformat(today), -36).isoformat()
         return incremental_start(
@@ -205,43 +226,28 @@ class ReservesTabController:
             )
         return retained
 
-    def _store_artifact(
-        self: ReservesTabController,
-        payload: dict[str, Any],
-        retained: list[MarketQuote],
-        latest: str,
+    def _import_repository(
+        self: ReservesTabController, errors: list[str]
     ) -> None:
-        key = str(payload["hash"])
-        signatures = {RESERVES_SOURCE: points_hash(retained)}
+        bridge = getattr(self.services, "bridge", None)
+        if bridge is None or not hasattr(bridge, "import_all"):
+            return
         try:
-            self._precompute().update_if_changed(
-                key,
-                signatures,
-                latest,
-                lambda: payload,
-            )
+            bridge.import_all(getattr(self.services, "repository", None))
         except Exception as exc:
             log_exception_once(
                 logger,
                 exc,
-                "Falha no pré-cálculo das Reservas Internacionais",
+                "Falha ao persistir reservas no repositório",
             )
-            return
-        try:
-            self._precompute().housekeeping(latest)
-        except Exception as exc:
-            log_exception_once(
-                logger,
-                exc,
-                "Falha no housekeeping das Reservas Internacionais",
-            )
-            return
+            errors.append(str(exc))
 
     def refresh(
         self: ReservesTabController, force: bool = False
     ) -> dict[str, Any]:
-        """Fetch the series, persist the snapshot and refresh the artifact."""
+        """Fetch the series, persist raw/repository and refresh artifact."""
         errors: list[str] = []
+        persistence_errors: list[str] = []
         incoming = self._fetch(force, errors)
         existing = self.snapshot_points()
         merged = merge_points(existing, incoming)
@@ -249,13 +255,16 @@ class ReservesTabController:
         if not retained:
             result = self._empty()
             result["erros_fontes"] = errors
+            result["erros_persistencia"] = persistence_errors
+            if persistence_errors:
+                result["erro_persistencia"] = persistence_errors[0]
             return result
-        payload = self._build_payload(retained, "Fontes de mercado")
-        self._store_artifact(payload, retained, retained[-1].data)
-        artifact = self._precompute().read_artifact(str(payload["hash"]))
-        result = artifact if artifact is not None else payload
-        result = dict(result)
+        self._import_repository(persistence_errors)
+        result = self._build_payload(retained, "Fontes de mercado")
         result["erros_fontes"] = errors
+        result["erros_persistencia"] = persistence_errors
+        if persistence_errors:
+            result["erro_persistencia"] = persistence_errors[0]
         return result
 
 

@@ -58,6 +58,7 @@ class MarketRawCache(SnapshotMixin):
         self.config = config or MarketConfig()
         self.calendar = calendar
         self.raw_dir = self.cache_dir / "raw"
+        self._last_date_cache: dict[object, str | None] = {}
 
     def path(self: MarketRawCache, fonte: str, data: str) -> Path:
         """Return the raw payload path for a source and date."""

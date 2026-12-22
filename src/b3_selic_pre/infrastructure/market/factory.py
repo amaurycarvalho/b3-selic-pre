@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +17,18 @@ from b3_selic_pre.infrastructure.market.precompute_cache import (
     MarketPrecomputeCache,
 )
 from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
+from b3_selic_pre.infrastructure.persistence.database import Database
+from b3_selic_pre.infrastructure.persistence.market_bridge import (
+    MarketRepositoryBridge,
+)
+from b3_selic_pre.infrastructure.persistence.market_defaults import (
+    isolated_market_lock,
+    resolve_test_cache_dir,
+    select_market_repository,
+)
+from b3_selic_pre.infrastructure.persistence.market_importer import (
+    MarketImporter,
+)
 
 
 @dataclass
@@ -29,6 +42,9 @@ class MarketServices:
     gold: object
     raw: MarketRawCache
     precompute: MarketPrecomputeCache
+    repository: object | None = None
+    importer: MarketImporter | None = None
+    bridge: MarketRepositoryBridge | None = None
 
 
 def build_market_services(
@@ -42,12 +58,29 @@ def build_market_services(
     raw: MarketRawCache | None = None,
     precompute: MarketPrecomputeCache | None = None,
     calendar: object | None = None,
+    repository: object | None = None,
+    database: Database | None = None,
+    raw_ttl_days: Mapping[str, int] | None = None,
 ) -> MarketServices:
     """Build the market services, allowing fake adapters for tests."""
     market_config = config or MarketConfig()
     raw_cache = raw or MarketRawCache(cache_dir, market_config, calendar)
     precompute_cache = precompute or MarketPrecomputeCache(
         cache_dir, market_config
+    )
+    selected_dir = resolve_test_cache_dir(
+        cache_dir, raw, precompute
+    )
+    repo = select_market_repository(
+        repository, database, selected_dir
+    )
+    importer = MarketImporter(repo, raw=raw_cache)
+    bridge = MarketRepositoryBridge(
+        repo,
+        raw_cache,
+        importer=importer,
+        lock_path=isolated_market_lock(selected_dir),
+        raw_ttl_days=raw_ttl_days,
     )
     return MarketServices(
         config=market_config,
@@ -57,6 +90,9 @@ def build_market_services(
         gold=gold if gold is not None else GoldUsdClient(),
         raw=raw_cache,
         precompute=precompute_cache,
+        repository=repo,
+        importer=importer,
+        bridge=bridge,
     )
 
 

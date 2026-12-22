@@ -6,7 +6,10 @@ from datetime import date
 
 from b3_selic_pre.application.calendar.ports import YearHolidays
 from b3_selic_pre.domain.calendar import Holiday
-from b3_selic_pre.infrastructure.calendar.cache import HolidayCache
+from b3_selic_pre.infrastructure.persistence.database import Database
+from b3_selic_pre.infrastructure.persistence.repositories.calendar_repository import (
+    SqliteHolidayRepository,
+)
 from b3_selic_pre.presentation.feriados_controller import FeriadosController
 from b3_selic_pre.presentation.feriados_view_model import (
     EMPTY_TEXT,
@@ -23,6 +26,14 @@ class FakeService:
     def ensure_year(self, year, force=False):
         self.calls.append((year, force))
         return self.state
+
+
+def _cache(tmp_path):
+    return SqliteHolidayRepository(
+        Database(tmp_path / "calendar.db"),
+        legacy_dir=tmp_path / "holidays",
+        lock_path=tmp_path / "calendar.lock",
+    )
 
 
 def _year(year, days, source="ANBIMA", published=True):
@@ -70,17 +81,32 @@ def test_year_text_groups_by_month():
     text = model.text_for("y2026")
 
     assert "01 - Janeiro" in text
-    assert "01 (qui) - Feriado 1" in text
+    assert "01 (qui) - Feriado 1 (ANBIMA)" in text
     assert "02 - Fevereiro" in text
 
 
 def test_month_and_day_texts():
     model = FeriadosViewModel([_year(2026, [date(2026, 4, 3)])])
 
-    assert "03 (sex) - Feriado 3" in model.text_for("y2026m04")
+    assert "03 (sex) - Feriado 3 (ANBIMA)" in model.text_for("y2026m04")
     assert model.text_for("y2026m04d03") == (
-        "2026-04-03 (sex) - Feriado 3"
+        "2026-04-03 (sex) - Feriado 3 (ANBIMA)"
     )
+
+
+def test_b3_recess_origin_is_propagated():
+    model = FeriadosViewModel(
+        [
+            YearHolidays(
+                year=2026,
+                holidays=(
+                    Holiday(date(2026, 12, 24), "Vespera", "B3"),
+                ),
+            )
+        ]
+    )
+
+    assert model.text_for("y2026m12d24").endswith("(B3)")
 
 
 def test_empty_view_model():
@@ -92,7 +118,7 @@ def test_empty_view_model():
 
 
 def test_controller_loads_only_cache(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     cache.write(_year(2026, [date(2026, 1, 1)]))
     service = FakeService(cache)
 
@@ -103,7 +129,7 @@ def test_controller_loads_only_cache(tmp_path):
 
 
 def test_refresh_success_rebuilds_and_preserves_selection(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     cache.write(_year(2026, [date(2026, 1, 1)]))
     service = FakeService(cache)
     controller = FeriadosController(cache, service, current_year=2026)
@@ -118,7 +144,7 @@ def test_refresh_success_rebuilds_and_preserves_selection(tmp_path):
 
 
 def test_refresh_failure_preserves_previous_content(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     cache.write(_year(2026, [date(2026, 1, 1)]))
     service = FakeService(cache, state="defasado")
     controller = FeriadosController(cache, service, current_year=2026)
@@ -132,7 +158,7 @@ def test_refresh_failure_preserves_previous_content(tmp_path):
 
 
 def test_empty_tree_refresh_uses_current_year(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     service = FakeService(cache)
     controller = FeriadosController(cache, service, current_year=2026)
 
@@ -142,7 +168,7 @@ def test_empty_tree_refresh_uses_current_year(tmp_path):
 
 
 def test_empty_year_is_not_shown(tmp_path):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     cache.write(_year(2026, [], published=False))
     service = FakeService(cache)
 

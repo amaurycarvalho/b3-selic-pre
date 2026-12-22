@@ -19,9 +19,11 @@ from b3_selic_pre.domain.constants import (
     DEFAULT_PAGE_NUMBER,
     DEFAULT_PAGE_SIZE,
     DEFAULT_RATE_ID,
+    MAX_B3_CSV_ROWS,
 )
 from b3_selic_pre.domain.models import RateRecord
 from b3_selic_pre.infrastructure.b3_retry import retry_empty
+from b3_selic_pre.infrastructure.b3_validation import normalize_rate_text
 
 
 def build_payload(
@@ -60,6 +62,8 @@ def normalize_records(data: dict[str, object]) -> list[RateRecord]:
         raise ValueError("Resposta da B3 não contém o campo 'results'.")
     if not isinstance(results, list):
         raise TypeError("Campo 'results' da B3 não é uma lista.")
+    if len(results) > MAX_B3_CSV_ROWS:
+        raise ValueError("Resposta da B3 excede o limite máximo de registros.")
     records = []
     for item in results:
         try:
@@ -67,7 +71,7 @@ def normalize_records(data: dict[str, object]) -> list[RateRecord]:
                 RateRecord(
                     day252=int(item["day252"]),
                     day360=int(item["day360"]),
-                    rate=str(item["rate"]),
+                    rate=normalize_rate_text(item["rate"]),
                 )
             )
         except (KeyError, TypeError, ValueError) as exc:

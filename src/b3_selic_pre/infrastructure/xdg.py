@@ -17,3 +17,15 @@ def cache_base() -> Path:
     if system == "Darwin":
         return Path.home() / "Library" / "Caches"
     return Path.home() / ".cache"
+
+
+def data_base() -> Path:
+    """Return the platform data directory, following XDG conventions."""
+    system = platform.system()
+    if system == "Linux":
+        return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    if system == "Windows":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    if system == "Darwin":
+        return Path.home() / "Library" / "Application Support"
+    return Path.home() / ".local" / "share"

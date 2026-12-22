@@ -119,6 +119,19 @@ class TesouroBtdCache:
         }
         return BtdCacheEntry(records, metadata)
 
+    def read_raw(self: TesouroBtdCache) -> tuple[bytes, BtdCacheEntry] | None:
+        """Return the raw JSON bytes and the validated normalized cache."""
+        entry = self.read()
+        if entry is None:
+            return None
+        try:
+            raw = self.path.read_bytes()
+        except OSError:
+            return None
+        if not raw:
+            return None
+        return raw, entry
+
     def is_fresh(
         self: TesouroBtdCache,
         metadata: dict[str, object],

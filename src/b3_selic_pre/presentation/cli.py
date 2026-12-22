@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import shlex
 import sys
 import time
 from datetime import datetime
@@ -14,23 +13,25 @@ from b3_selic_pre import __version__
 from b3_selic_pre.infrastructure.action_lock import ActionLock
 from b3_selic_pre.infrastructure.cached_client import CachedB3Client
 from b3_selic_pre.infrastructure.desktop import create_shortcut
-from b3_selic_pre.infrastructure.disk_cache import DiskCache
 from b3_selic_pre.infrastructure.logging_setup import (
     LOG_ACTIVE_NAME,
     configure_logging,
     configure_stderr_logging,
     log_dir,
 )
+from b3_selic_pre.infrastructure.rates_factory import build_rates_services
 from b3_selic_pre.infrastructure.tesouro_cache import (
     TesouroCache,
     default_tesouro_lock_path,
 )
-from b3_selic_pre.infrastructure.tesouro_cached_client import (
-    TesouroDiretoClient,
+from b3_selic_pre.presentation import cli_commands, cli_diagnostics, cli_parser
+from b3_selic_pre.presentation.cli_invocation import (
+    command_hint,
+    format_args,
+    format_argv,
 )
-from b3_selic_pre.presentation import cli_commands, cli_parser
 from b3_selic_pre.presentation.logging_utils import (
-    communication_exit_code,
+    execution_exit_code,
     install_exception_hooks,
     log_invocation,
 )
@@ -72,32 +73,6 @@ def _exit_code(code: object) -> int:
     return 1
 
 
-def _command_hint(argv: list[str]) -> str:
-    if not argv:
-        return "gui"
-    first = argv[0]
-    if first in cli_parser.SUBCOMMANDS:
-        return first
-    if first in ("--help", "-h"):
-        return "help"
-    if first == "--version":
-        return "version"
-    return "desconhecido"
-
-
-def _format_argv(argv: list[str]) -> str:
-    return shlex.join(argv) if argv else "(nenhum)"
-
-
-def _format_args(args: argparse.Namespace) -> str:
-    pairs = []
-    for key, value in sorted(vars(args).items()):
-        if key == "comando" or value is None or value is False:
-            continue
-        pairs.append(key if value is True else f"{key}={value}")
-    return " ".join(pairs) if pairs else "(nenhum)"
-
-
 def _log_startup(
     logger: logging.Logger, active_log: Path | None, mode: str
 ) -> None:
@@ -130,19 +105,30 @@ def _run_mcp(args: argparse.Namespace, settings: Settings) -> int:
     from b3_selic_pre.infrastructure.m2 import build_m2_services
     from b3_selic_pre.infrastructure.market import build_market_services
     from b3_selic_pre.infrastructure.reserves import build_reserves_services
+    from b3_selic_pre.infrastructure.tesouro_factory import (
+        build_tesouro_services,
+    )
     from b3_selic_pre.presentation.mcp.command import run_mcp_command
 
     calendar = _calendar_services()
+    tesouro_services = build_tesouro_services(
+        calendar=calendar.service
+    )
+    rates_services = build_rates_services(
+        client_factory=CachedB3Client,
+        calendar=calendar.service,
+    )
     return run_mcp_command(
         args,
         settings,
-        cache=DiskCache(),
-        client_factory=lambda: CachedB3Client(calendar=calendar.service),
+        cache=rates_services.cache_reader,
+        client_factory=lambda: rates_services.client,
         lock_factory=lambda: ActionLock(on_wait=_wait_message),
         tesouro_cache=TesouroCache(calendar=calendar.service),
         tesouro_cache_factory=lambda resource: TesouroCache(
             resource=resource, calendar=calendar.service
         ),
+        tesouro_services=tesouro_services,
         market_services=build_market_services(calendar=calendar.service),
         reserves_services=build_reserves_services(calendar=calendar.service),
         m2_services=build_m2_services(calendar=calendar.service),
@@ -153,11 +139,16 @@ def _run_mcp(args: argparse.Namespace, settings: Settings) -> int:
 def _dispatch_tesouro(
     args: argparse.Namespace, handler: object
 ) -> int:
+    from b3_selic_pre.infrastructure.tesouro_factory import (
+        build_tesouro_services,
+    )
+
     try:
         with ActionLock(
             path=default_tesouro_lock_path(), on_wait=_wait_message
         ):
-            return handler(args, TesouroDiretoClient())
+            services = build_tesouro_services()
+            return handler(args, services.client)
     except TimeoutError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -208,7 +199,11 @@ def _dispatch_curve(
     if args.comando not in ("consultar", "atualizar", "exportar"):
         return None
     calendar = _calendar_services()
-    client = CachedB3Client(calendar=calendar.service)
+    services = build_rates_services(
+        client_factory=CachedB3Client,
+        calendar=calendar.service,
+    )
+    client = services.client
     if args.comando == "consultar":
         return cli_commands.consultar(args, client, calendar.service)
     if args.comando == "atualizar":
@@ -229,6 +224,12 @@ def _dispatch_curve(
 def _dispatch_other(
     args: argparse.Namespace, settings: Settings, active_log: Path | None
 ) -> int | None:
+    if args.comando in ("diagnostico", "diagnostico-sqlite"):
+        from b3_selic_pre.infrastructure.persistence.diagnostics import (
+            build_diagnostics,
+        )
+
+        return cli_diagnostics.diagnostico(build_diagnostics)
     if args.comando in _TESOURO_HANDLERS:
         handler = getattr(cli_commands, _TESOURO_HANDLERS[args.comando])
         return _dispatch_tesouro(args, handler)
@@ -290,8 +291,8 @@ def main(argv: list[str] | None = None) -> int:
     _log_startup(logger, active_log, mode)
     inicio = _now_iso()
     started = time.monotonic()
-    comando = _command_hint(argv)
-    argumentos = _format_argv(argv)
+    comando = command_hint(argv)
+    argumentos = format_argv(argv)
     codigo = 0
     try:
         if not argv:
@@ -303,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         args = parse_args(argv)
         comando = args.comando or "gui"
-        argumentos = _format_args(args)
+        argumentos = format_args(args)
         codigo = _dispatch(args, settings, active_log)
         return codigo
     except SystemExit as exc:
@@ -311,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
         return codigo
     except Exception as exc:
         codigo = 1
-        code = communication_exit_code(logger, exc)
+        code = execution_exit_code(logger, exc)
         if code is not None:
             return code
         raise

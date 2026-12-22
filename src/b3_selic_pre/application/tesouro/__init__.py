@@ -135,6 +135,12 @@ from b3_selic_pre.application.tesouro._series_contract import (
     bucket_para_metrica,
     chave_series,
 )
+from b3_selic_pre.application.tesouro._series_repository import (
+    RepositorySeriesData,
+    RepositoryTesouroSeriesProvider,
+    TesouroRepositorySeriesProvider,
+    build_repository_series,
+)
 from b3_selic_pre.application.tesouro._taxonomia import (
     EDUCA,
     FAMILIAS,
@@ -153,6 +159,11 @@ from b3_selic_pre.application.tesouro._taxonomia import (
     SUBFAMILIAS,
     FamiliaIndexador,
     classificar_familia,
+)
+from b3_selic_pre.application.tesouro.ports import (
+    SOURCE_KEYS,
+    SourceMetadata,
+    TesouroRepository,
 )
 
 __all__ = [
@@ -196,6 +207,7 @@ __all__ = [
     "RESOURCE_SPECS",
     "SELIC",
     "SELIC_RESERVA",
+    "SOURCE_KEYS",
     "SUBFAMILIAS",
     "CachedTesouroSeriesProvider",
     "EstoqueAgregado",
@@ -204,13 +216,18 @@ __all__ = [
     "FluxoLiquidoItem",
     "PercentualItem",
     "PeriodoInvalidoError",
+    "RepositorySeriesData",
+    "RepositoryTesouroSeriesProvider",
     "ResgateAgregado",
     "SeriesKey",
     "SeriesPoint",
     "SeriesProvider",
     "SeriesShare",
     "SeriesSourceSnapshot",
+    "SourceMetadata",
     "TesouroDataError",
+    "TesouroRepository",
+    "TesouroRepositorySeriesProvider",
     "TesouroResourceSpec",
     "TesouroSeriesProvider",
     "VendaAgregada",
@@ -227,6 +244,7 @@ __all__ = [
     "build_estoque_payload",
     "build_estoque_snapshot",
     "build_fluxo_snapshot",
+    "build_repository_series",
     "build_resgates_agregados_payload",
     "build_resgates_payload",
     "build_series_snapshots",

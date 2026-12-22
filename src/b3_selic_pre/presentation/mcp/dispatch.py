@@ -28,6 +28,7 @@ class Dispatcher:
         settings_factory: object,
         tesouro_cache: object | None = None,
         tesouro_cache_factory: object | None = None,
+        tesouro_services: object | None = None,
         market_services: object | None = None,
         reserves_services: object | None = None,
         m2_services: object | None = None,
@@ -39,6 +40,7 @@ class Dispatcher:
         self.settings_factory = settings_factory
         self.tesouro_cache = tesouro_cache
         self.tesouro_cache_factory = tesouro_cache_factory
+        self.tesouro_services = tesouro_services
         self.market_services = market_services
         self.reserves_services = reserves_services
         self.m2_services = m2_services
@@ -142,6 +144,10 @@ class Dispatcher:
             settings_factory=self.settings_factory,
             tesouro_cache=self.tesouro_cache,
             tesouro_cache_factory=self.tesouro_cache_factory,
+            tesouro_services=self.tesouro_services,
+            tesouro_repository=getattr(
+                self.tesouro_services, "repository", None
+            ),
             market_services=self.market_services,
             reserves_services=self.reserves_services,
             m2_services=self.m2_services,

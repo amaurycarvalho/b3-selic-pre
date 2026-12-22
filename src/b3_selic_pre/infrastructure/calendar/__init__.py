@@ -13,11 +13,15 @@ from b3_selic_pre.infrastructure.calendar.source import (
     AnbimaHolidaySource,
     source_url,
 )
+from b3_selic_pre.infrastructure.persistence.repositories.calendar_repository import (
+    SqliteHolidayRepository,
+)
 
 __all__ = [
     "AnbimaHolidaySource",
     "CalendarServices",
     "HolidayCache",
+    "SqliteHolidayRepository",
     "build_calendar_services",
     "calendar_cache_dir",
     "default_calendar_lock_path",

@@ -12,8 +12,11 @@ from b3_selic_pre.application.calendar.ports import YearHolidays
 from b3_selic_pre.application.calendar.service import CalendarService
 from b3_selic_pre.domain.calendar import Holiday
 from b3_selic_pre.domain.models import RateRecord
-from b3_selic_pre.infrastructure.calendar.cache import HolidayCache
 from b3_selic_pre.infrastructure.disk_cache import DiskCache
+from b3_selic_pre.infrastructure.persistence.database import Database
+from b3_selic_pre.infrastructure.persistence.repositories.calendar_repository import (
+    SqliteHolidayRepository,
+)
 from b3_selic_pre.presentation.mcp import curve_handlers
 from b3_selic_pre.presentation.mcp.context import ToolContext
 from b3_selic_pre.presentation.mcp.feriados_handlers import (
@@ -28,19 +31,28 @@ class UnusedSource:
         raise AssertionError("a fonte não pode ser chamada em modo somente cache")
 
 
+def _cache(tmp_path):
+    return SqliteHolidayRepository(
+        Database(tmp_path / "calendar.db"),
+        legacy_dir=tmp_path / "holidays",
+        lock_path=tmp_path / "calendar.lock",
+    )
+
+
 def _year_2026():
     return YearHolidays(
         year=2026,
         holidays=(
             Holiday(date(2026, 1, 1), "Confraternizacao Universal"),
             Holiday(date(2026, 4, 3), "Sexta-feira Santa"),
+            Holiday(date(2026, 12, 24), "Vespera de Natal", "B3"),
         ),
         fetched_at="2026-10-30T12:00:00+00:00",
     )
 
 
 def _context(tmp_path, with_data=True):
-    cache = HolidayCache(tmp_path)
+    cache = _cache(tmp_path)
     if with_data:
         cache.write(_year_2026())
     service = CalendarService(UnusedSource(), cache)
@@ -62,6 +74,7 @@ def test_listar_reads_cache_only(tmp_path):
     assert payload["ano"] == 2026
     assert payload["itens"][0]["data"] == "2026-01-01"
     assert payload["itens"][0]["origem"] == "ANBIMA"
+    assert payload["itens"][2]["origem"] == "B3"
 
 
 def test_listar_paginates(tmp_path):
@@ -128,6 +141,7 @@ def test_exportar_csv_format(tmp_path):
     payload = feriados_exportar({"ano": 2026, "formato": "csv"}, ctx)
 
     assert payload["conteudo"].startswith("DATA;DIA_SEMANA;NOME;ORIGEM\n")
+    assert ";B3\n" in payload["conteudo"]
 
 
 def test_consultar_curva_payload_reports_adjustment(tmp_path):
@@ -136,7 +150,8 @@ def test_consultar_curva_payload_reports_adjustment(tmp_path):
     while holiday.weekday() != 4:
         holiday -= timedelta(days=1)
     resolved = holiday - timedelta(days=1)
-    holiday_cache = HolidayCache(tmp_path / "calendar")
+    holiday_cache = _cache(tmp_path / "calendar")
+    (tmp_path / "calendar").mkdir(parents=True, exist_ok=True)
     holiday_cache.write(
         YearHolidays(
             year=holiday.year,

@@ -19,7 +19,6 @@ from b3_selic_pre.application.market.series import (
     bucket_points,
     layered_buckets,
     series_from_quotes,
-    stale_gold,
 )
 from b3_selic_pre.domain.market import (
     ATIVO_OURO,
@@ -31,6 +30,9 @@ from b3_selic_pre.domain.market import (
     PolicyIndicators,
     Resolution,
 )
+from b3_selic_pre.presentation.market_repository_data import (
+    MarketRepositoryMixin,
+)
 from b3_selic_pre.presentation.market_sources import (
     B3_SOURCE,
     DOL_SOURCE,
@@ -38,41 +40,18 @@ from b3_selic_pre.presentation.market_sources import (
     FOCUS_SOURCE,
     GOLD_SOURCE,
     SGS_SOURCE,
-    STALE_GAP_DAYS,
     WINDOW_DAYS,
-    YAHOO_SOURCE,
     _as_dict,
-    _parse_focus,
-    derive_gold_series,
 )
 
 
-class PayloadMixin:
-    """Build the shared market payload from raw cache files."""
-
-    def _reference(self: PayloadMixin) -> str:
-        raw = self._raw()
-        candidates = [
-            raw.last_date(source)
-            for source in (SGS_SOURCE, B3_SOURCE, GOLD_SOURCE)
-        ]
-        dates = [value for value in candidates if value]
-        return max(dates) if dates else self._today()
+class PayloadMixin(MarketRepositoryMixin):
+    """Build the shared market payload from the repository or raw cache."""
 
     def _window(self: PayloadMixin, reference: str) -> dict[str, str]:
         end = date.fromisoformat(reference)
         start = end - timedelta(days=WINDOW_DAYS)
         return {"inicio": start.isoformat(), "fim": reference}
-
-    def _focus(self: PayloadMixin) -> list[FocusExpectation]:
-        payload = self._raw().read_document(FOCUS_SOURCE, FOCUS_DOCUMENT)
-        return _parse_focus(payload) if payload is not None else []
-
-    def _dol(self: PayloadMixin) -> MarketQuote | None:
-        last = self._raw().last_date(DOL_SOURCE)
-        return (
-            self._raw().read_quote(DOL_SOURCE, last) if last else None
-        )
 
     def _signatures(self: PayloadMixin) -> dict[str, str]:
         raw = self._raw()
@@ -101,32 +80,6 @@ class PayloadMixin:
         ]
         valid = [value for value in dates if value]
         return max(valid) if valid else None
-
-    def _usd_quotes(self: PayloadMixin, inicio: str, fim: str) -> list[MarketQuote]:
-        raw = self._raw()
-        quotes = raw.read_series(SGS_SOURCE, inicio, fim)
-        if not quotes:
-            quotes = raw.read_series(B3_SOURCE, inicio, fim)
-        return quotes
-
-    def _gold_quotes(
-        self: PayloadMixin, inicio: str, fim: str, reference: str
-    ) -> list[MarketQuote]:
-        raw = self._raw()
-        quotes = raw.read_series(GOLD_SOURCE, inicio, fim)
-        if not quotes:
-            quotes = derive_gold_series(
-                self._usd_quotes(inicio, reference),
-                raw.read_series(YAHOO_SOURCE, inicio, fim),
-            )
-        if quotes and quotes[-1].data < reference:
-            gap = (
-                date.fromisoformat(reference)
-                - date.fromisoformat(quotes[-1].data)
-            ).days
-            if gap > STALE_GAP_DAYS:
-                quotes[-1] = stale_gold(quotes[-1], self._now())
-        return quotes
 
     def _buckets(
         self: PayloadMixin, quotes: list[MarketQuote], reference: str

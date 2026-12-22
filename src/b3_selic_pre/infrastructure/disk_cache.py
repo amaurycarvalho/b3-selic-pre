@@ -16,6 +16,12 @@ from b3_selic_pre.infrastructure.cache_payload import (
     read_entry,
     write_atomic,
 )
+from b3_selic_pre.infrastructure.disk_cache_retention import (
+    housekeeping as run_housekeeping,
+)
+from b3_selic_pre.infrastructure.disk_cache_retention import (
+    record_verified as record_file_verified,
+)
 from b3_selic_pre.infrastructure.xdg import cache_base
 
 
@@ -139,13 +145,29 @@ class DiskCache:
             cached_at, ttl_minutes
         )
 
-    def housekeeping(self: DiskCache, max_age_days: int = 365) -> None:
-        """Delete cached files older than ``max_age_days``."""
-        cutoff = datetime.now(UTC).date() - timedelta(days=max_age_days)
-        for path in self.cache_dir.glob("*.json"):
-            try:
-                file_date = date.fromisoformat(path.stem)
-            except ValueError:
-                continue
-            if file_date < cutoff:
-                path.unlink(missing_ok=True)
+    def record_verified(
+        self: DiskCache, date_str: str, repository: object | None
+    ) -> None:
+        """Record verification of one persisted raw file, when possible."""
+        record_file_verified(
+            self._cache_path(date_str), date_str, repository
+        )
+
+    def housekeeping(
+        self: DiskCache,
+        max_age_days: int | None = None,
+        *,
+        repository: object | None = None,
+        bridge: object | None = None,
+        lock_path: str | Path | None = None,
+        now: datetime | None = None,
+    ) -> list[str]:
+        """Backfill pending rates and remove verified raw files past TTL."""
+        return run_housekeeping(
+            self.cache_dir,
+            max_age_days,
+            repository=repository,
+            bridge=bridge,
+            lock_path=lock_path,
+            now=now,
+        )

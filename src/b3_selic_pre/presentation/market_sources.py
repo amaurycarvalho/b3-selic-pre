@@ -30,16 +30,35 @@ def _focus_payload(
     expectations: list[FocusExpectation],
 ) -> dict[str, object]:
     return {
+        "schema_version": 2,
         "expectations": [
             {
                 "ano": item.ano,
                 "mediana": item.mediana,
                 "minimo": item.minimo,
                 "maximo": item.maximo,
+                "data_publicacao": item.publication_date,
+                "indicador": item.indicator,
+                "publication_date": item.publication_date,
+                "indicator": item.indicator,
             }
             for item in expectations
-        ]
+        ],
     }
+
+
+def _first_focus_value(data: dict[str, Any], keys: tuple[str, ...]) -> object:
+    for key in keys:
+        if key in data:
+            return data[key]
+    return None
+
+
+def _focus_text(value: object, default: str = "") -> str:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return default
+
 
 def _parse_focus(payload: dict[str, Any]) -> list[FocusExpectation]:
     rows = payload.get("expectations")
@@ -60,6 +79,24 @@ def _parse_focus(payload: dict[str, Any]) -> list[FocusExpectation]:
                         float(data["maximo"])
                         if data.get("maximo") is not None
                         else None
+                    ),
+                    publication_date=_focus_text(
+                        _first_focus_value(
+                            data,
+                            (
+                                "data_publicacao",
+                                "publication_date",
+                                "Data",
+                                "data",
+                            ),
+                        )
+                    ),
+                    indicator=_focus_text(
+                        _first_focus_value(
+                            data,
+                            ("indicador", "indicator", "Indicador"),
+                        ),
+                        "Câmbio",
                     ),
                 )
             )

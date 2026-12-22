@@ -18,6 +18,7 @@ b3-selic-pre mercado [opções]
 b3-selic-pre reservas [opções]
 b3-selic-pre m2 [opções]
 b3-selic-pre feriados [opções]
+b3-selic-pre diagnostico
 b3-selic-pre mcp [opções]
 b3-selic-pre criar-atalho
 b3-selic-pre --help
@@ -40,6 +41,7 @@ Executar sem argumentos é equivalente a `gui`.
 | `reservas`     | Consulta ou exporta as reservas internacionais do BCB, com CSV/JSON e `--saida`. |
 | `m2`           | Consulta ou exporta o agregado monetário M2 do BCB, com janelas, base 100 e indicadores. |
 | `feriados`     | Lista, consulta ou exporta o calendário de feriados por ano.                     |
+| `diagnostico`  | Exibe em JSON o diagnóstico da configuração efetiva do SQLite (alias `diagnostico-sqlite`). |
 | `mcp`          | Inicia o servidor MCP via `stdio`, somente leitura.                              |
 | `gui`          | Abre a interface gráfica.                                                        |
 | `criar-atalho` | Cria o atalho no desktop e no menu de aplicações.                                |
@@ -49,7 +51,7 @@ Executar sem argumentos é equivalente a `gui`.
 | Parâmetro                     | Comandos                             | Descrição                                        |
 | ----------------------------- | ------------------------------------ | ------------------------------------------------ |
 | `--data AAAA-MM-DD`           | `consultar`, `atualizar`, `exportar`, `mcp` | Data de referência. Padrão: data local corrente. |
-| `--no-cache`                  | `consultar`, `atualizar`, `exportar`, `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `mercado`, `reservas`, `m2` | Ignora o cache em disco e força uma verificação. |
+| `--no-cache`                  | `consultar`, `atualizar`, `exportar`, `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `mercado`, `reservas`, `m2` | Ignora repositório/cache locais e força uma verificação na fonte. |
 | `--curva curta\|longa\|ambas` | `consultar`, `exportar`              | Representação da curva.                          |
 | `--titulo T`                  | `tesouro`, `tesouro-resgates`, `tesouro-estoque` | Filtro parcial por título, sem caixa/acentos. |
 | `--inicio`                    | `tesouro`, `tesouro-resgates`, `tesouro-estoque`, `mercado`, `reservas`, `m2` | Início inclusivo (data ou mês, conforme o comando). |
@@ -104,6 +106,15 @@ b3-selic-pre consultar --data 2026-06-10 --curva longa
 b3-selic-pre consultar --data 2026-06-10 --curva ambas
 b3-selic-pre consultar --data 2026-06-10 --no-cache
 ```
+
+A leitura de taxas é repository-first: consulta o histórico SQLite local
+(`b3_selic_rates`), reconstruindo-o lazy a partir do cache bruto válido
+(`rates/*.json`) e usando o bruto como fallback quando necessário. A data
+corrente respeita o TTL configurado; datas passadas não expiram. `--no-cache`
+ignora repositório e cache, busca a B3 e só atualiza ambos com curva completa e
+válida; falhas de persistência são registradas sem descartar o cache bruto nem o
+resultado adquirido. Os rótulos de origem permanecem `API B3` (`GetList`),
+`Arquivo oficial B3` (`GetDownloadFile`) e `Histórico B3` (evolução).
 
 Exemplo de saída bruta:
 
@@ -334,8 +345,8 @@ b3-selic-pre mcp --data 2026-06-10
 b3-selic-pre mcp --atualizar --data 2026-06-10
 ```
 
-Inicia o servidor MCP via `stdio`, usando apenas o cache local durante o
-atendimento. `--atualizar` carrega a data de hoje antes de atender; `--data`
+Inicia o servidor MCP via `stdio`, usando o repositório SQLite local de taxas
+com backfill lazy e fallback para o cache bruto durante o atendimento. `--atualizar` carrega a data de hoje antes de atender; `--data`
 carrega a data informada. Quando ambos são usados, há uma única carga com a data
 informada.
 
@@ -442,6 +453,28 @@ o motivo do ajuste e o nome do feriado.
 
 Códigos de retorno: `0` em sucesso, `1` sem dados para o ano e `2` para
 argumentos inválidos ou `--ano` combinado com `--data`.
+
+## `diagnostico`
+
+Exibe em JSON o diagnóstico headless da configuração efetiva do SQLite. Não
+aceita SQL arbitrário nem opções adicionais; usa uma conexão em memória e não
+cria o banco de produção.
+
+```bash
+b3-selic-pre diagnostico
+b3-selic-pre diagnostico-sqlite   # alias
+```
+
+A saída contém `sqlite_version`, `python_version`, `options`
+(disponibilidade/aplicação das DBCONFIG e PRAGMAs), `limits` (valores efetivos
+via `getlimit`), `limit_targets`, `limits_status` e `extensions` (estado do
+carregamento de extensões). Divergências de versão não bloqueiam a execução;
+opções indisponíveis aparecem com `available`/`applied` falsos. Consulte
+[docs/misc/persistence.md](persistence.md) para a tabela de limites, opções
+defensivas e demais detalhes da base local.
+
+Códigos de retorno: `0` em sucesso, `1` em falha de persistência e `2` para
+argumentos inválidos.
 
 ## `reservas`
 

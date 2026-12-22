@@ -6,7 +6,6 @@ import logging
 from pathlib import Path
 
 from b3_selic_pre import __version__
-from b3_selic_pre.application.tesouro import TesouroSeriesProvider
 from b3_selic_pre.infrastructure.cached_client import CachedB3Client
 from b3_selic_pre.infrastructure.calendar import build_calendar_services
 from b3_selic_pre.infrastructure.desktop import (
@@ -18,15 +17,11 @@ from b3_selic_pre.infrastructure.links import open_directory, open_url
 from b3_selic_pre.infrastructure.logging_setup import configure_logging, log_dir
 from b3_selic_pre.infrastructure.m2 import build_m2_services
 from b3_selic_pre.infrastructure.market import build_market_services
+from b3_selic_pre.infrastructure.rates_factory import build_rates_services
 from b3_selic_pre.infrastructure.release_check import fetch_latest_version
 from b3_selic_pre.infrastructure.reserves import build_reserves_services
-from b3_selic_pre.infrastructure.tesouro_btd import TesouroBtdClient
-from b3_selic_pre.infrastructure.tesouro_cache import TesouroCache
-from b3_selic_pre.infrastructure.tesouro_cached_client import (
-    TesouroDiretoClient,
-)
-from b3_selic_pre.infrastructure.tesouro_series_cache import (
-    TesouroSeriesCache,
+from b3_selic_pre.infrastructure.tesouro_factory import (
+    build_tesouro_services,
 )
 from b3_selic_pre.presentation.gui.dependencies import GuiDependencies
 from b3_selic_pre.presentation.gui.shell import AppShell as SelicPreApp
@@ -35,7 +30,6 @@ from b3_selic_pre.presentation.logging_utils import (
     install_tk_exception_hook,
 )
 from b3_selic_pre.presentation.settings import Settings
-from b3_selic_pre.presentation.tesouro_precompute import TesouroPrecompute
 
 
 def _initial_date(service: object) -> str:
@@ -72,10 +66,16 @@ def launch_gui(
             logger.info("Iniciando b3-selic-pre %s (GUI)", __version__)
     root = tk.Tk()
     install_tk_exception_hook(root, logger)
-    series_cache = TesouroSeriesCache()
     calendar = build_calendar_services()
+    tesouro_services = build_tesouro_services(
+        calendar=calendar.service
+    )
+    rates_services = build_rates_services(
+        client_factory=CachedB3Client,
+        calendar=calendar.service,
+    )
     dependencies = GuiDependencies(
-        client=CachedB3Client(calendar=calendar.service),
+        client=rates_services.client,
         shortcut_exists=shortcut_exists,
         create_shortcut=create_shortcut,
         icon_source=_icon_source,
@@ -84,13 +84,11 @@ def launch_gui(
         open_directory=open_directory,
         log_directory=lambda: str(log_dir()),
         latest_version=fetch_latest_version,
-        tesouro_client=TesouroDiretoClient(
-            cache=TesouroCache(calendar=calendar.service)
-        ),
-        tesouro_provider_factory=TesouroSeriesProvider,
-        tesouro_series_cache=series_cache,
-        tesouro_precompute=TesouroPrecompute(series_cache),
-        tesouro_btd=TesouroBtdClient(),
+        tesouro_client=tesouro_services.client,
+        tesouro_provider_factory=tesouro_services.provider_factory,
+        tesouro_precompute=tesouro_services.precompute,
+        tesouro_btd=tesouro_services.btd_client,
+        tesouro_services=tesouro_services,
         market_services=build_market_services(calendar=calendar.service),
         reserves_services=build_reserves_services(
             calendar=calendar.service

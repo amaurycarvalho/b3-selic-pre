@@ -110,3 +110,49 @@ def test_cache_without_records_is_ignored(tmp_path):
 
 def test_default_filename(tmp_path):
     assert TesouroBtdCache(tmp_path).path.name == CACHE_FILENAME
+
+
+def test_cleanup_removes_expired_verified_btd_but_preserves_corrupt(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.database import Database
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_TESOURO,
+        RawRetentionStore,
+    )
+    from b3_selic_pre.infrastructure.persistence.repositories import (
+        SqliteTesouroRepository,
+    )
+    from b3_selic_pre.infrastructure.tesouro_importer import TesouroImporter
+    from b3_selic_pre.infrastructure.tesouro_retention import (
+        cleanup_tesouro_raw,
+    )
+
+    repo = SqliteTesouroRepository(Database(tmp_path / "tesouro.db"))
+    cache = TesouroBtdCache(tmp_path)
+    cache.save(_records(), _metadata())
+    importer = TesouroImporter(repo, str(tmp_path))
+    assert importer.import_btd() is True
+    store = RawRetentionStore(repo.database)
+    state = store.get(DOMAIN_TESOURO, "estoque-btd")
+    assert state is not None
+    store.record(
+        DOMAIN_TESOURO,
+        "estoque-btd",
+        state.verified_hash,
+        verified_at=(
+            datetime.now(UTC) - timedelta(days=31)
+        ).isoformat(),
+    )
+    removed = cleanup_tesouro_raw(tmp_path, repo)
+    assert str(cache.path) in removed
+    assert not cache.path.exists()
+    assert repo.has_inventory_btd() is True
+
+    corrupt = tmp_path / "corrupt"
+    corrupt.mkdir()
+    corrupt_cache = TesouroBtdCache(corrupt)
+    corrupt_cache.path.write_text("{", encoding="utf-8")
+    repo2 = SqliteTesouroRepository(
+        Database(tmp_path / "tesouro2.db")
+    )
+    assert cleanup_tesouro_raw(corrupt, repo2) == []
+    assert corrupt_cache.path.exists()

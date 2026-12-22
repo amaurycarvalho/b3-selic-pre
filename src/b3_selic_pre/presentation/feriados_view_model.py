@@ -43,8 +43,8 @@ class HolidayItem:
 
     @property
     def line(self: HolidayItem) -> str:
-        """Return the full line with the weekday and name."""
-        return f"{self.label} - {self.nome}"
+        """Return the full line with the weekday, name and origin."""
+        return f"{self.label} - {self.nome} ({self.origem})"
 
 
 @dataclass(frozen=True)
@@ -111,7 +111,9 @@ class FeriadosViewModel:
             if not data.published:
                 continue
             items = [
-                HolidayItem(holiday.date, holiday.name, data.source)
+                HolidayItem(
+                    holiday.date, holiday.name, holiday.category
+                )
                 for holiday in data.holidays
             ]
             grouped: dict[int, list[HolidayItem]] = {}
@@ -160,7 +162,8 @@ class FeriadosViewModel:
     def _day_text(item: HolidayItem) -> str:
         return (
             f"{item.data.isoformat()} "
-            f"({weekday_abbreviation(item.data)}) - {item.nome}"
+            f"({weekday_abbreviation(item.data)}) - {item.nome} "
+            f"({item.origem})"
         )
 
     @property

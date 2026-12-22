@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from functools import lru_cache
 
 from b3_selic_pre.application.tesouro._parsing import normalizar_texto
 
@@ -62,6 +63,7 @@ _ORDERED_KEYS = tuple(sorted(REGISTRY, key=len, reverse=True))
 _DESCONHECIDO = FamiliaIndexador(OUTROS, OUTROS)
 
 
+@lru_cache(maxsize=256)
 def classificar_familia(tipo_titulo: str) -> FamiliaIndexador:
     """Classify a title into its indexer family, falling back to ``OUTROS``."""
     normalizado = normalizar_texto(tipo_titulo)

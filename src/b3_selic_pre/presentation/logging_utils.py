@@ -8,7 +8,10 @@ import threading
 from collections.abc import Iterator
 from types import TracebackType
 
-from b3_selic_pre.application.errors import CommunicationError
+from b3_selic_pre.application.errors import (
+    CommunicationError,
+    PersistenceError,
+)
 
 _LOG_MARKER = "_b3_selic_logged"
 
@@ -188,6 +191,14 @@ def install_tk_exception_hook(
     root.report_callback_exception = tk_hook
 
 
+def is_persistence_error(exc: BaseException) -> bool:
+    """Return whether the exception chain contains a persistence error."""
+    return any(
+        isinstance(item, PersistenceError)
+        for item in _iter_exception_chain(exc)
+    )
+
+
 def communication_exit_code(
     logger: logging.Logger, exc: Exception
 ) -> int | None:
@@ -197,3 +208,24 @@ def communication_exit_code(
         print(f"Erro ao buscar dados: {exc}", file=sys.stderr)
         return 1
     return None
+
+
+def persistence_exit_code(
+    logger: logging.Logger, exc: Exception
+) -> int | None:
+    """Log an exception and return 1 for local persistence failures."""
+    if not is_persistence_error(exc):
+        return None
+    log_exception(logger, exc, "Erro de persistência local")
+    print(f"Erro de persistência local: {exc}", file=sys.stderr)
+    return 1
+
+
+def execution_exit_code(
+    logger: logging.Logger, exc: Exception
+) -> int | None:
+    """Classify known execution failures that the CLI can report and exit."""
+    code = communication_exit_code(logger, exc)
+    if code is not None:
+        return code
+    return persistence_exit_code(logger, exc)

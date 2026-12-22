@@ -70,6 +70,33 @@ Verificações individuais: `make complexity`, `make duplication`,
 `make mutation-check` e `make security`. Saiba mais em
 [Quality Gate](docs/adrs/ADR-002.md).
 
+### Persistência local
+
+A fundação de persistência em SQLite, as guardas de arquitetura para
+`sqlite3`/SQL dinâmico, o codec decimal, os limites defensivos, a fábrica de
+repositórios, a política de retenção/TTL dos brutos, as migrações 1–4 e a
+recuperação por backup estão documentados em
+[docs/misc/persistence.md](docs/misc/persistence.md) e na
+[ADR-004](docs/adrs/ADR-004.md). Dados normalizados ficam em
+`<data_base>/b3-selic-pre/database/b3-selic-pre.db` (backups em `backups/`); os
+caches brutos ficam em `$XDG_CACHE_HOME/b3-selic-pre/` (`rates/`, `tesouro/`,
+`market/raw/`, `calendar/`) e expiram após 30 dias pós-verificação (90 dias para
+M2 e snapshots mensais), quando a recuperação passa a depender do SQLite ou de
+um backup. Mudanças em `infrastructure/persistence/` devem respeitar a política
+de backup/recuperação e executar os testes de persistência e arquitetura:
+
+```bash
+make lint
+make complexity
+.venv/bin/python3 -m pytest tests/test_persistence_migrations.py   tests/test_persistence_backup.py tests/test_persistence_concurrency.py   tests/test_persistence_integration.py tests/test_architecture.py
+make test  # quando a mudança tocar contratos compartilhados
+```
+
+Para desenvolvimento local, use `make install` e rode a CLI/GUI pelo `.venv`
+com caminhos XDG temporários (por exemplo `XDG_DATA_HOME` e `XDG_CACHE_HOME`
+apontando para um diretório temporário) ao testar migrações ou housekeeping
+destrutivo.
+
 O CI executa `commit-lint` e `quality-gate` nas pull requests para `main`:
 `make quality-gate` completo em Python 3.12 e `make test` em Python 3.13, para
 evitar duplicar lint, complexity, duplication e security entre versões. Em pushes

@@ -62,9 +62,9 @@ class GuiDependencies:
     latest_version: Callable[[], str | None] = _no_latest_version
     tesouro_client: Any = None
     tesouro_provider_factory: Callable[..., Any] | None = None
-    tesouro_series_cache: Any = None
     tesouro_precompute: Callable[[str, Any], None] | None = None
     tesouro_btd: Any = None
+    tesouro_services: Any = None
     market_services: Any = None
     reserves_services: Any = None
     m2_services: Any = None

@@ -51,17 +51,24 @@ class TesouroSubTab(SubTabUI):
         self._busy = BusyIndicator(root)
         factory = dependencies.tesouro_provider_factory
         self._client = dependencies.tesouro_client
-        self._series_cache = dependencies.tesouro_series_cache
         self._precompute = dependencies.tesouro_precompute
         self._btd_client = dependencies.tesouro_btd
+        self._services = dependencies.tesouro_services
+        self._series_provider = getattr(
+            self._services, "provider", None
+        )
+        self._repository = getattr(
+            self._services, "repository", None
+        )
         self.controller = TesouroAnaliseController(
             kind=kind,
             loader=make_loader(
                 self._client,
                 kind,
-                series_cache=self._series_cache,
                 precompute=self._precompute,
                 btd_client=self._btd_client,
+                series_provider=self._series_provider,
+                repository=self._repository,
             ),
             **({"provider_factory": factory} if factory is not None else {}),
         )
@@ -74,8 +81,17 @@ class TesouroSubTab(SubTabUI):
         if self._closed:
             return
         present = cache_available(
-            self._client, self.kind, self._btd_client
-        ) or series_available(self._series_cache, self.kind)
+            self._client,
+            self.kind,
+            self._btd_client,
+            series_provider=self._series_provider,
+            repository=self._repository,
+        ) or series_available(
+            None,
+            self.kind,
+            series_provider=self._series_provider,
+            repository=self._repository,
+        )
         self.hide_charts()
         started = False
         if not self._cache_loaded:

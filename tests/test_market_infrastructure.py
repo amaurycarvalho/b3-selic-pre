@@ -44,6 +44,17 @@ from b3_selic_pre.infrastructure.market.precompute_cache import (
     MarketPrecomputeCache,
 )
 from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
+from b3_selic_pre.infrastructure.persistence.database import Database
+from b3_selic_pre.infrastructure.persistence.market_importer import (
+    MarketImporter,
+)
+from b3_selic_pre.infrastructure.persistence.raw_retention import (
+    DOMAIN_MARKET,
+    RawRetentionStore,
+)
+from b3_selic_pre.infrastructure.persistence.repositories import (
+    SqliteMarketRepository,
+)
 
 
 class FakeOpener:
@@ -353,28 +364,39 @@ def test_precompute_reuse_invalidation_and_failure(tmp_path):
     assert not cache.update_if_changed("d", {"s": "4"}, "2026-11-01", lambda: None)
 
 
-def test_precompute_derived_and_manifest(tmp_path):
+def test_precompute_artifact_and_manifest(tmp_path):
     cache = MarketPrecomputeCache(tmp_path)
-    cache.write_derived("k", {"buckets": []}, {"s": "1"}, "2026-10-30")
+    cache.write_artifact("k", {"buckets": []}, {"s": "1"}, "2026-10-30")
 
-    assert cache.read_derived("k") == {"buckets": []}
+    assert cache.read_artifact("k") == {"buckets": []}
     manifest = cache.load_manifest()
     assert manifest["latest_data_date"] == "2026-10-30"
     assert "k" in manifest["keys"]
     assert cache.stale_keys("other") == ["k"]
 
 
-def test_housekeeping_removes_old_and_keeps_recent(tmp_path):
+def test_housekeeping_removes_verified_expired_and_keeps_recent(tmp_path):
     cache = MarketRawCache(tmp_path)
-    for day in ("2019-01-01", "2026-10-30"):
-        cache.write_quote("fonte", _quote(day, 5.0))
-    corrupt = cache.raw_dir / "fonte" / "corrompida.json"
+    cache.write_quote("bcb_sgs_1", _quote("2019-01-01", 5.0))
+    cache.write_quote("bcb_sgs_1", _quote("2026-10-30", 5.0))
+    corrupt = cache.raw_dir / "bcb_sgs_1" / "corrompida.json"
     corrupt.write_text("{}")
+    database = Database(tmp_path / "db.sqlite")
+    repo = SqliteMarketRepository(database)
+    MarketImporter(repo, tmp_path).import_all()
+    store = RawRetentionStore(database)
+    key = "bcb_sgs_1/2019-01-01.json"
+    state = store.get(DOMAIN_MARKET, key)
+    assert state is not None
+    old = (datetime.now(UTC) - timedelta(days=31)).isoformat()
+    store.record(DOMAIN_MARKET, key, state.verified_hash, verified_at=old)
 
-    removed = run_raw_housekeeping(cache, "2026-10-30")
+    removed = run_raw_housekeeping(
+        cache, "2026-10-30", database=database
+    )
 
     assert any("2019-01-01" in item for item in removed)
-    assert cache.read("fonte", "2026-10-30") is not None
+    assert cache.read("bcb_sgs_1", "2026-10-30") is not None
     assert corrupt.exists()
 
 

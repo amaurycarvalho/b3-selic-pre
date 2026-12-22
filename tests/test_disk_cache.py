@@ -6,6 +6,12 @@ from unittest import mock
 
 from b3_selic_pre.domain.models import RateRecord
 from b3_selic_pre.infrastructure.disk_cache import DiskCache
+from b3_selic_pre.infrastructure.persistence.database import Database
+from b3_selic_pre.infrastructure.persistence.raw_retention import (
+    DOMAIN_RATES,
+    RawRetentionStore,
+    file_sha256,
+)
 
 
 class DiskCacheTest(unittest.TestCase):
@@ -63,14 +69,45 @@ class DiskCacheTest(unittest.TestCase):
         past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
         self.assertFalse(self.cache._is_valid(past, 30))
 
-    def test_housekeeping_removes_old_files(self):
+    def test_housekeeping_removes_only_verified_expired_files(self):
+        old_date = "2026-01-01"
+        recent_date = "2026-06-17"
+        self.cache.put(old_date, self.records)
+        self.cache.put(recent_date, self.records)
+        database = Database(self.tmpdir / "db.sqlite")
+        store = RawRetentionStore(database)
+        old_path = self.cache._cache_path(old_date)
+        recent_path = self.cache._cache_path(recent_date)
+        store.record(
+            DOMAIN_RATES,
+            old_date,
+            file_sha256(old_path),
+            verified_at=(
+                datetime.now(timezone.utc) - timedelta(days=400)
+            ).isoformat(),
+        )
+        store.record(
+            DOMAIN_RATES, recent_date, file_sha256(recent_path)
+        )
+
+        class _Repo:
+            pass
+
+        repo = _Repo()
+        repo.database = database
+        removed = self.cache.housekeeping(
+            max_age_days=30, repository=repo
+        )
+        self.assertEqual(removed, [old_date])
+        self.assertFalse(old_path.exists())
+        self.assertTrue(recent_path.exists())
+
+    def test_housekeeping_without_repository_preserves_files(self):
         old_date = (datetime.now(timezone.utc).date() - timedelta(days=400)).isoformat()
         self.cache.put(old_date, self.records)
-        recent_date = (datetime.now(timezone.utc).date() - timedelta(days=10)).isoformat()
-        self.cache.put(recent_date, self.records)
-        self.cache.housekeeping(max_age_days=365)
-        self.assertFalse(self.cache._cache_path(old_date).exists())
-        self.assertTrue(self.cache._cache_path(recent_date).exists())
+        removed = self.cache.housekeeping(max_age_days=30)
+        self.assertEqual(removed, [])
+        self.assertTrue(self.cache._cache_path(old_date).exists())
 
     def test_get_with_expired_ttl_returns_none_and_deletes(self):
         past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
@@ -169,70 +206,212 @@ class DiskCacheIsExpiredTest(unittest.TestCase):
         self.cache.put("2026-06-17", self._records(), ttl_minutes=30)
         self.assertEqual(self.cache.get("2026-06-17", ttl_minutes=30), self._records())
 
-    def test_housekeeping_skips_invalid_filename_and_removes_old(self):
-        old_date = (datetime.now(timezone.utc).date() - timedelta(days=400)).isoformat()
+    def test_housekeeping_skips_invalid_filename_and_preserves_unverified(self):
+        old_date = "2020-01-01"
         old_path = self.cache._cache_path(old_date)
-        old_path.parent.mkdir(parents=True, exist_ok=True)
-        old_path.write_text(
-            json.dumps({"cached_at": datetime.now(timezone.utc).isoformat(), "records": []}),
-            encoding="utf-8",
-        )
+        self.cache.put(old_date, self._records())
         invalid = self.cache._cache_path("notadate")
+        invalid.parent.mkdir(parents=True, exist_ok=True)
         invalid.write_text("{}", encoding="utf-8")
+        database = Database(self.tmpdir / "db.sqlite")
 
-        class _FakeDir:
-            def glob(self, pattern):
-                return [invalid, old_path]
+        class _Repo:
+            pass
 
-        self.cache.cache_dir = _FakeDir()
-        self.cache.housekeeping(max_age_days=365)
-        self.assertFalse(old_path.exists())
+        repo = _Repo()
+        repo.database = database
+        removed = self.cache.housekeeping(max_age_days=30, repository=repo)
+        self.assertEqual(removed, [])
+        self.assertTrue(old_path.exists())
+        self.assertTrue(invalid.exists())
 
-    def test_housekeeping_keeps_file_at_exact_cutoff(self):
-        fixed = datetime(2026, 6, 17, 12, 0, 0, tzinfo=timezone.utc)
-        exact = (fixed - timedelta(days=365)).date().isoformat()
-        path = self.cache._cache_path(exact)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps({"cached_at": fixed.isoformat(), "ttl_minutes": None, "records": []}),
-            encoding="utf-8",
+    def test_housekeeping_respects_configurable_ttl(self):
+        old_date = "2026-01-01"
+        self.cache.put(old_date, self._records())
+        path = self.cache._cache_path(old_date)
+        database = Database(self.tmpdir / "db.sqlite")
+        store = RawRetentionStore(database)
+        store.record(
+            DOMAIN_RATES,
+            old_date,
+            file_sha256(path),
+            verified_at=(
+                datetime.now(timezone.utc) - timedelta(days=60)
+            ).isoformat(),
         )
-        with mock.patch("b3_selic_pre.infrastructure.disk_cache.datetime") as mock_dt:
-            mock_dt.now.return_value = fixed
-            mock_dt.timedelta = timedelta
-            self.cache.housekeeping(max_age_days=365)
+
+        class _Repo:
+            pass
+
+        repo = _Repo()
+        repo.database = database
+        self.assertEqual(
+            self.cache.housekeeping(
+                max_age_days=90, repository=repo
+            ),
+            [],
+        )
         self.assertTrue(path.exists())
-    def test_housekeeping_uses_utc_now(self):
-        import b3_selic_pre.infrastructure.disk_cache as dkc
-        real_datetime = dkc.datetime
-        calls = []
-
-        class _FakeDatetime:
-            @staticmethod
-            def now(tz=None):
-                calls.append(tz)
-                return real_datetime.now(tz)
-
-            fromisoformat = staticmethod(real_datetime.fromisoformat)
-
-        with mock.patch.object(dkc, "datetime", _FakeDatetime):
-            self.cache.housekeeping(max_age_days=365)
-        self.assertIn(timezone.utc, calls)
-
-    def test_housekeeping_default_max_age_removes_one_year_old(self):
-        fixed = datetime(2026, 6, 17, 12, 0, 0, tzinfo=timezone.utc)
-        old = (fixed - timedelta(days=366)).date().isoformat()
-        path = self.cache._cache_path(old)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps({"cached_at": fixed.isoformat(), "ttl_minutes": None, "records": []}),
-            encoding="utf-8",
+        self.assertEqual(
+            self.cache.housekeeping(
+                max_age_days=30, repository=repo
+            ),
+            [old_date],
         )
-        with mock.patch("b3_selic_pre.infrastructure.disk_cache.datetime") as mock_dt:
-            mock_dt.now.return_value = fixed
-            mock_dt.timedelta = timedelta
-            self.cache.housekeeping()
         self.assertFalse(path.exists())
+
+    def test_housekeeping_preserves_corrupted_verified_file(self):
+        path = self.cache._cache_path("2026-01-01")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("not json", encoding="utf-8")
+        database = Database(self.tmpdir / "db.sqlite")
+        store = RawRetentionStore(database)
+        store.record(
+            DOMAIN_RATES,
+            "2026-01-01",
+            file_sha256(path),
+            verified_at=(
+                datetime.now(timezone.utc) - timedelta(days=60)
+            ).isoformat(),
+        )
+
+        class _Repo:
+            pass
+
+        repo = _Repo()
+        repo.database = database
+        self.assertEqual(
+            self.cache.housekeeping(
+                max_age_days=30, repository=repo
+            ),
+            [],
+        )
+        self.assertTrue(path.exists())
+
+
+def _write_valid_v2(cache_dir, date_str):
+    cache = DiskCache(cache_dir)
+    cache.put(
+        date_str,
+        [RateRecord(day252=1, day360=3, rate="13,65")],
+        source="GetList",
+    )
+    return (Path(cache_dir) / f"{date_str}.json").read_bytes()
+
+
+def test_housekeeping_backfills_pending_v2_and_keeps_new_imports(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.repositories import (
+        SqliteRateRepository,
+    )
+
+    cache_dir = tmp_path / "rates"
+    before = _write_valid_v2(cache_dir, "2026-10-29")
+    _write_valid_v2(cache_dir, "2026-10-30")
+    repo = SqliteRateRepository(Database(tmp_path / "db.sqlite"))
+    removed = DiskCache(cache_dir).housekeeping(
+        max_age_days=30, repository=repo
+    )
+    assert removed == []
+    assert repo.read_dates() == ["2026-10-29", "2026-10-30"]
+    assert (cache_dir / "2026-10-29.json").read_bytes() == before
+    assert (cache_dir / "2026-10-30.json").exists()
+
+
+def test_housekeeping_import_failure_logs_and_preserves_all_raw(
+    tmp_path, caplog
+):
+    from b3_selic_pre.application.errors import PersistenceError
+
+    cache_dir = tmp_path / "rates"
+    _write_valid_v2(cache_dir, "2026-10-29")
+    _write_valid_v2(cache_dir, "2026-10-30")
+    database = Database(tmp_path / "db.sqlite")
+    store = RawRetentionStore(database)
+    old_path = cache_dir / "2026-10-29.json"
+    old = (datetime.now(timezone.utc) - timedelta(days=40)).isoformat()
+    store.record(DOMAIN_RATES, "2026-10-29", file_sha256(old_path), old)
+
+    class _FailingRepo:
+        def replace_curve(self, *args, **kwargs):
+            raise PersistenceError("boom")
+
+        def read_curve(self, date_str):
+            return None
+
+    repo = _FailingRepo()
+    repo.database = database
+    removed = DiskCache(cache_dir).housekeeping(
+        max_age_days=30, repository=repo
+    )
+    assert removed == []
+    assert old_path.exists()
+    assert (cache_dir / "2026-10-30.json").exists()
+    state = store.get(DOMAIN_RATES, "2026-10-29")
+    assert state is not None
+    assert state.verified_at == old
+    assert "Falha ao importar o cache bruto de taxas" in caplog.text
+
+
+def test_housekeeping_ignores_legacy_and_invalid_entries_unchanged(
+    tmp_path,
+):
+    from b3_selic_pre.infrastructure.persistence.repositories import (
+        SqliteRateRepository,
+    )
+
+    cache_dir = tmp_path / "rates"
+    _write_valid_v2(cache_dir, "2026-10-30")
+    legacy = cache_dir / "2026-10-29.json"
+    legacy.write_text(
+        json.dumps(
+            {
+                "cached_at": "2026-10-29T12:00:00+00:00",
+                "records": [
+                    {"day252": 1, "day360": 1, "rate": "13,65"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    invalid = cache_dir / "2026-10-28.json"
+    invalid.write_text("not json", encoding="utf-8")
+    legacy_before = legacy.read_bytes()
+    invalid_before = invalid.read_bytes()
+    repo = SqliteRateRepository(Database(tmp_path / "db.sqlite"))
+    removed = DiskCache(cache_dir).housekeeping(
+        max_age_days=30, repository=repo
+    )
+    assert removed == []
+    assert repo.read_dates() == ["2026-10-30"]
+    assert legacy.read_bytes() == legacy_before
+    assert invalid.read_bytes() == invalid_before
+
+
+def test_housekeeping_repeated_does_not_renew_verified_at(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.repositories import (
+        SqliteRateRepository,
+    )
+
+    cache_dir = tmp_path / "rates"
+    _write_valid_v2(cache_dir, "2026-10-30")
+    database = Database(tmp_path / "db.sqlite")
+    repo = SqliteRateRepository(database)
+    cache = DiskCache(cache_dir)
+    assert cache.housekeeping(max_age_days=30, repository=repo) == []
+    store = RawRetentionStore(database)
+    state = store.get(DOMAIN_RATES, "2026-10-30")
+    assert state is not None
+    partial_old = (
+        datetime.now(timezone.utc) - timedelta(days=10)
+    ).isoformat()
+    store.record(
+        DOMAIN_RATES, "2026-10-30", state.verified_hash, partial_old
+    )
+    assert cache.housekeeping(max_age_days=30, repository=repo) == []
+    again = store.get(DOMAIN_RATES, "2026-10-30")
+    assert again is not None
+    assert again.verified_at == partial_old
+    assert (cache_dir / "2026-10-30.json").exists()
 
 
 class CachedB3ClientTest(unittest.TestCase):
@@ -334,7 +513,7 @@ class CachedB3ClientTest(unittest.TestCase):
         from b3_selic_pre.infrastructure.cached_client import CachedB3Client
         client = CachedB3Client()
         self.assertEqual(client._ttl_minutes, 360)
-        self.assertEqual(client._max_age_days, 365)
+        self.assertEqual(client._max_age_days, 30)
 
     def test_init_passes_cache_dir_to_disk_cache(self):
         from b3_selic_pre.infrastructure.cached_client import CachedB3Client
@@ -651,7 +830,12 @@ class CachedB3ClientTest(unittest.TestCase):
         ) as mock_dt:
             mock_dt.now.return_value = datetime(2026, 6, 17, 12, 0, 0, tzinfo=timezone.utc)
             self.client.fetch_historical_rates("2026-06-17")
-        self.mock_cache.housekeeping.assert_called_with(max_age_days=365)
+        self.mock_cache.housekeeping.assert_called_with(
+            max_age_days=30,
+            repository=None,
+            bridge=None,
+            lock_path=None,
+        )
 
 
 class CLICacheIntegrationTest(unittest.TestCase):

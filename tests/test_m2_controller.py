@@ -114,7 +114,7 @@ def test_cache_only_builds_from_snapshots_offline(tmp_path):
     assert payload["indicadores"]["nivel_atual"]
     assert primary.calls == []
     assert fallback.calls == []
-    assert services.precompute.read_artifact(payload["hash"]) is None
+    assert not (tmp_path / "m2").exists()
 
 
 def test_refresh_fetches_both_and_primary_wins(tmp_path):
@@ -141,7 +141,7 @@ def test_refresh_fetches_both_and_primary_wins(tmp_path):
     assert by_date["2026-08-01"]["valor"] == 1.0
     assert by_date["2026-10-01"]["valor"] == 30.0
     assert payload["erros_fontes"] == []
-    assert services.precompute.read_artifact(payload["hash"]) is not None
+    assert not (tmp_path / "m2").exists()
 
     primary.calls.clear()
     fallback.calls.clear()
@@ -166,36 +166,7 @@ def test_refresh_invalidates_artifact_on_value_change(tmp_path):
     second = controller.refresh(force=True)
 
     assert first["hash"] != second["hash"]
-    assert services.precompute.read_artifact(first["hash"]) is not None
-    assert services.precompute.read_artifact(second["hash"]) is not None
-
-
-def test_refresh_keeps_previous_artifact_on_precompute_failure(
-    tmp_path, monkeypatch
-):
-    points = _monthly()
-    primary = FakeSource(points)
-    controller, services, _, _ = _controller(
-        tmp_path, primary, FakeSource()
-    )
-    first = controller.refresh(force=True)
-
-    primary.points = [
-        *points[:-1],
-        _quote(points[-1].data, points[-1].valor + 1_000_000.0),
-    ]
-
-    def fail(*args, **kwargs):
-        raise OSError("disco cheio")
-
-    monkeypatch.setattr(
-        services.precompute, "update_if_changed", fail
-    )
-    second = controller.refresh(force=True)
-
-    assert second["hash"] != first["hash"]
-    assert services.precompute.read_artifact(first["hash"]) is not None
-    assert services.precompute.read_artifact(second["hash"]) is None
+    assert not (tmp_path / "m2").exists()
 
 
 def test_refresh_keeps_state_on_network_failure(tmp_path):

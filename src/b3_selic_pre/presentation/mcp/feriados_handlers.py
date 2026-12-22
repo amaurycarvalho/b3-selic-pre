@@ -49,13 +49,12 @@ def _read_year(ctx: ToolContext, year: int) -> object:
 
 
 def _items(data: object) -> list[dict[str, object]]:
-    origin = str(getattr(data, "source", "ANBIMA"))
     return [
         {
             "data": holiday.date.isoformat(),
             "dia_semana": weekday_abbreviation(holiday.date),
             "nome": holiday.name,
-            "origem": origin,
+            "origem": holiday.category,
         }
         for holiday in getattr(data, "holidays", ())
     ]

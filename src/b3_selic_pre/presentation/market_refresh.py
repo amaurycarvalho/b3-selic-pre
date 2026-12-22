@@ -88,11 +88,28 @@ class RefreshMixin:
         if not xau:
             return
         self._raw().write_quotes(YAHOO_SOURCE, xau)
-        derived = derive_gold_series(
-            self._usd_quotes(inicio, today), xau
-        )
+        raw_usd = self._raw().read_series(SGS_SOURCE, inicio, today)
+        if not raw_usd:
+            raw_usd = self._raw().read_series(B3_SOURCE, inicio, today)
+        derived = derive_gold_series(raw_usd, xau)
         if derived:
             self._raw().write_quotes(GOLD_SOURCE, derived)
+
+    def _import_repository(
+        self: RefreshMixin, errors: list[str]
+    ) -> None:
+        bridge = getattr(self.services, "bridge", None)
+        if bridge is None or not hasattr(bridge, "import_all"):
+            return
+        try:
+            bridge.import_all(getattr(self.services, "repository", None))
+        except Exception as exc:
+            log_exception_once(
+                logger,
+                exc,
+                "Falha ao persistir dados de mercado no repositório",
+            )
+            errors.append(str(exc))
 
     def refresh(self: RefreshMixin) -> dict[str, Any]:
         """Fetch every source, persist raw data and run the precompute."""
@@ -101,10 +118,12 @@ class RefreshMixin:
             date.fromisoformat(today) - timedelta(days=FETCH_DAYS)
         ).isoformat()
         errors: list[str] = []
+        persistence_errors: list[str] = []
         self._refresh_usd(inicio, today, errors)
         self._refresh_dol(today, errors)
         focus = self._refresh_focus(errors)
         self._refresh_gold(inicio, today, errors)
+        self._import_repository(persistence_errors)
         payload = self._build_payload(
             focus=focus or None,
             reference=self._latest() or today,
@@ -114,24 +133,6 @@ class RefreshMixin:
             latest = self._latest() or today
             key = self._key()
             signatures = self._signatures()
-            try:
-                if self._precompute().read_derived(key) is None:
-                    self._precompute().write_derived(
-                        key,
-                        {
-                            "janela": payload.get("janela"),
-                            "series": payload.get("series"),
-                            "indicadores": payload.get("indicadores"),
-                        },
-                        signatures,
-                        latest,
-                    )
-            except Exception as exc:
-                log_exception_once(
-                    logger,
-                    exc,
-                    "Falha no pré-cálculo derivado de mercado",
-                )
             self._precompute().update_if_changed(
                 key, signatures, latest, lambda: payload
             )
@@ -145,4 +146,7 @@ class RefreshMixin:
                 )
         result = self.load_cache_only()
         result["erros_fontes"] = errors
+        result["erros_persistencia"] = persistence_errors
+        if persistence_errors:
+            result["erro_persistencia"] = persistence_errors[0]
         return result

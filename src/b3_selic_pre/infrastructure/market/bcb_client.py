@@ -185,7 +185,8 @@ class BcbFocusClient(_JsonClient):
 
 
 _YEAR_KEYS = ("Ano", "ano", "DataReferencia", "dataReferencia")
-_STAMP_KEYS = ("Data", "data")
+_STAMP_KEYS = ("Data", "data", "data_publicacao", "publication_date")
+_INDICATOR_KEYS = ("Indicador", "indicador", "Indicator", "indicator")
 
 
 def _first_value(row: dict[str, object], keys: tuple[str, ...]) -> object:
@@ -204,6 +205,28 @@ def _year(row: dict[str, object]) -> int | None:
 
 def _stamp(row: dict[str, object]) -> str:
     return str(_first_value(row, _STAMP_KEYS) or "")
+
+
+def _publication_date(row: dict[str, object]) -> str:
+    raw = _stamp(row).strip()
+    if not raw:
+        return ""
+    candidate = raw[:10]
+    try:
+        return date.fromisoformat(candidate).isoformat()
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(raw, "%d/%m/%Y").date().isoformat()
+    except ValueError:
+        return raw
+
+
+def _indicator(row: dict[str, object]) -> str:
+    value = _first_value(row, _INDICATOR_KEYS)
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return "Câmbio"
 
 
 def _latest_by_year(
@@ -249,6 +272,8 @@ def parse_focus(payload: bytes | str) -> list[FocusExpectation]:
                 mediana=median,
                 minimo=_float(row.get("Minimo") or row.get("minimo")),
                 maximo=_float(row.get("Maximo") or row.get("maximo")),
+                publication_date=_publication_date(row),
+                indicator=_indicator(row),
             )
         )
     return expectations

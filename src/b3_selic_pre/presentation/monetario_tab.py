@@ -9,7 +9,7 @@ from typing import Any
 
 from b3_selic_pre.application.m2.config import M2Config, meses_janela
 from b3_selic_pre.application.m2.freshness import snapshot_is_fresh
-from b3_selic_pre.application.m2.hashing import points_hash, snapshot_hash
+from b3_selic_pre.application.m2.hashing import snapshot_hash
 from b3_selic_pre.application.m2.indicators import compute_indicators
 from b3_selic_pre.application.m2.payloads import (
     ORIGEM_M2,
@@ -23,6 +23,10 @@ from b3_selic_pre.application.m2.series import (
     retained_points,
     shift_months,
 )
+from b3_selic_pre.application.market.catalog import SERIES_M2
+from b3_selic_pre.application.market.repository_reads import (
+    observations_to_quotes,
+)
 from b3_selic_pre.domain.m2 import (
     ATIVO_M2,
     FONTE_M2_FALLBACK,
@@ -35,6 +39,7 @@ from b3_selic_pre.presentation.logging_utils import log_exception_once
 
 M2_PRIMARY_SOURCE = "bcb_sgs_27810"
 M2_FALLBACK_SOURCE = "bcb_sgs_27842"
+M2_SERIES = SERIES_M2
 
 logger = logging.getLogger(__name__)
 
@@ -61,12 +66,42 @@ class M2TabController:
     def _raw(self: M2TabController) -> object:
         return self.services.raw  # type: ignore[attr-defined]
 
-    def _precompute(self: M2TabController) -> object:
-        return self.services.precompute  # type: ignore[attr-defined]
+    def _repository_points(
+        self: M2TabController, source: str
+    ) -> list[MarketQuote] | None:
+        repository = getattr(self.services, "repository", None)
+        if repository is None or not hasattr(
+            repository, "read_observations"
+        ):
+            return None
+        bridge = getattr(self.services, "bridge", None)
+        if bridge is not None and hasattr(bridge, "ensure_ready"):
+            try:
+                bridge.ensure_ready(repository)
+            except Exception as exc:
+                logger.warning(
+                    "Falha ao reconstruir M2 no repositório: %s", exc
+                )
+                return None
+        try:
+            rows = repository.read_observations(  # type: ignore[attr-defined]
+                M2_SERIES, source_key=source
+            )
+        except Exception as exc:
+            logger.warning(
+                "Falha ao ler M2 do repositório: %s", exc
+            )
+            return None
+        if not rows:
+            return None
+        return observations_to_quotes(rows)
 
     def _snapshot(
         self: M2TabController, source: str
     ) -> list[MarketQuote]:
+        repository_points = self._repository_points(source)
+        if repository_points is not None:
+            return repository_points
         return self._raw().read_snapshot_points(  # type: ignore[attr-defined]
             source, ativo=ATIVO_M2
         )
@@ -150,20 +185,8 @@ class M2TabController:
         payload["unit"] = UNIDADE_M2
         return payload
 
-    def load_precomputed_only(
-        self: M2TabController,
-    ) -> dict[str, Any] | None:
-        """Read only the artifact matching the current snapshot hash."""
-        points = self.snapshot_points()
-        if not points:
-            return None
-        return self._precompute().read_artifact(self._key(points))  # type: ignore[attr-defined]
-
     def load_cache_only(self: M2TabController) -> dict[str, Any]:
-        """Load the artifact or compute the payload from cache, offline."""
-        artifact = self.load_precomputed_only()
-        if artifact is not None:
-            return artifact
+        """Build the payload from the repository, offline, without artifacts."""
         points = self.snapshot_points()
         if not points:
             return self._empty()
@@ -225,43 +248,28 @@ class M2TabController:
                 source=fonte,
             )
 
-    def _store_artifact(
-        self: M2TabController,
-        payload: dict[str, Any],
-        retained: list[MarketQuote],
-        latest: str,
+    def _import_repository(
+        self: M2TabController, errors: list[str]
     ) -> None:
-        key = str(payload["hash"])
-        signatures = {"m2": points_hash(retained)}
+        bridge = getattr(self.services, "bridge", None)
+        if bridge is None or not hasattr(bridge, "import_all"):
+            return
         try:
-            self._precompute().update_if_changed(  # type: ignore[attr-defined]
-                key,
-                signatures,
-                latest,
-                lambda: payload,
-            )
+            bridge.import_all(getattr(self.services, "repository", None))
         except Exception as exc:
             log_exception_once(
                 logger,
                 exc,
-                "Falha no pré-cálculo do Monetário (M2)",
+                "Falha ao persistir M2 no repositório",
             )
-            return
-        try:
-            self._precompute().housekeeping(latest)  # type: ignore[attr-defined]
-        except Exception as exc:
-            log_exception_once(
-                logger,
-                exc,
-                "Falha no housekeeping do Monetário (M2)",
-            )
-            return
+            errors.append(str(exc))
 
     def refresh(
         self: M2TabController, force: bool = False
     ) -> dict[str, Any]:
-        """Fetch the monthly series, persist snapshots and refresh the artifact."""
+        """Fetch the monthly series, persist raw/repository and artifact."""
         errors: list[str] = []
+        persistence_errors: list[str] = []
         self._fetch(
             M2_PRIMARY_SOURCE,
             self.services.primary,  # type: ignore[attr-defined]
@@ -276,19 +284,21 @@ class M2TabController:
             force,
             errors,
         )
+        self._import_repository(persistence_errors)
         points = self.snapshot_points()
         retained = self._retained(points)
         if not retained:
             result = self._empty()
             result["erros_fontes"] = errors
+            result["erros_persistencia"] = persistence_errors
+            if persistence_errors:
+                result["erro_persistencia"] = persistence_errors[0]
             return result
-        payload = self._build_payload(retained, "Fontes de mercado")
-        self._store_artifact(payload, retained, retained[-1].data)
-        artifact = self._precompute().read_artifact(  # type: ignore[attr-defined]
-            str(payload["hash"])
-        )
-        result = dict(artifact if artifact is not None else payload)
+        result = self._build_payload(retained, "Fontes de mercado")
         result["erros_fontes"] = errors
+        result["erros_persistencia"] = persistence_errors
+        if persistence_errors:
+            result["erro_persistencia"] = persistence_errors[0]
         return result
 
 

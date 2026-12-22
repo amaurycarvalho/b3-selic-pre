@@ -5,10 +5,13 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from b3_selic_pre.application.tesouro import TesouroDataError, normalizar_texto
 from b3_selic_pre.domain.models import EstoqueMensalTitulo
+from b3_selic_pre.infrastructure.persistence.decimal_codec import (
+    quantize_explicit,
+)
 from b3_selic_pre.infrastructure.tesouro_btd_xlsx_xml import read_stock_rows
 
 _MONTH_NAMES = {
@@ -87,7 +90,9 @@ def _million(value: str) -> Decimal | None:
         return None
     if not number.is_finite():
         return None
-    return number * _MILLION
+    return quantize_explicit(
+        number * _MILLION, 2, rounding=ROUND_HALF_UP
+    )
 
 
 def _records(

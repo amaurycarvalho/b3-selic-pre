@@ -7,6 +7,7 @@ falham imediatamente; exceções legítimas precisam ser adicionadas em
 """
 
 import ast
+import re
 from pathlib import Path
 
 from tests.architecture_allowlist import EXTERNAL_IMPORTS, LAYER_IMPORTS
@@ -53,6 +54,7 @@ FORBIDDEN_EXTERNAL_IMPORTS: dict[str, frozenset[str]] = {
             "requests",
             "shutil",
             "socket",
+            "sqlite3",
             "subprocess",
             "tkinter",
             "urllib",
@@ -152,6 +154,108 @@ def _format(violations: set[tuple[str, str]]) -> str:
     )
 
 
+DATABASE_MODULE = "b3_selic_pre.infrastructure.persistence.database"
+PERSISTENCE_PREFIX = "b3_selic_pre.infrastructure.persistence."
+MIGRATION_SQL_ALLOWLIST = frozenset(
+    {"b3_selic_pre.infrastructure.persistence.migrations"}
+)
+
+
+def _module_files() -> list[tuple[str, Path]]:
+    return [(_module_name(path), path) for path in _python_files()]
+
+
+def _sqlite_connect_violations(
+    entries: list[tuple[str, Path]],
+) -> set[tuple[str, str]]:
+    violations: set[tuple[str, str]] = set()
+    for module, path in entries:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr == "connect"
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "sqlite3"
+                and module != DATABASE_MODULE
+            ):
+                violations.add((module, "sqlite3.connect"))
+    return violations
+
+
+def _extension_enable_violations(
+    entries: list[tuple[str, Path]],
+) -> set[tuple[str, str]]:
+    violations: set[tuple[str, str]] = set()
+    for module, path in entries:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if not (
+                isinstance(func, ast.Attribute)
+                and func.attr == "enable_load_extension"
+            ):
+                continue
+            if _enables_extension(node):
+                violations.add((module, "enable_load_extension(True)"))
+    return violations
+
+
+def _enables_extension(node: ast.Call) -> bool:
+    if node.args:
+        first = node.args[0]
+        return isinstance(first, ast.Constant) and first.value is True
+    for keyword in node.keywords:
+        if (
+            keyword.arg in ("enabled", "enable")
+            and isinstance(keyword.value, ast.Constant)
+            and keyword.value.value is True
+        ):
+            return True
+    return False
+
+
+def _is_dynamic_sql(node: ast.AST) -> bool:
+    if isinstance(node, ast.Constant):
+        return not isinstance(node.value, str)
+    return True
+
+
+def _dynamic_sql_violations(
+    entries: list[tuple[str, Path]],
+) -> set[tuple[str, str]]:
+    violations: set[tuple[str, str]] = set()
+    for module, path in entries:
+        if not module.startswith(PERSISTENCE_PREFIX):
+            continue
+        if module in MIGRATION_SQL_ALLOWLIST:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if not (
+                isinstance(func, ast.Attribute)
+                and func.attr in ("execute", "executescript")
+            ):
+                continue
+            if node.args and _is_dynamic_sql(node.args[0]):
+                violations.add((module, "SQL dinâmico"))
+    return violations
+
+
+def _temp_entry(tmp_path: Path, module: str, source: str) -> tuple[str, Path]:
+    path = tmp_path / f"{module.rsplit('.', 1)[-1]}.py"
+    path.write_text(source, encoding="utf-8")
+    return module, path
+
+
 class TestLayerBoundaries:
     def test_layer_dependencies_follow_clean_architecture(self):
         unapproved = _layer_violations() - set(LAYER_IMPORTS)
@@ -215,4 +319,129 @@ class TestInternalLayerPurity:
             "Aprovações externas obsoletas (a violação não existe mais):\n"
             f"{_format(stale)}\n"
             "Remova a entrada de tests/architecture_allowlist.py."
+        )
+
+
+class TestSqlitePersistenceGovernance:
+    def test_sqlite3_connect_only_in_central_database_module(self):
+        violations = _sqlite_connect_violations(_module_files())
+        assert not violations, (
+            "sqlite3.connect deve ser chamado apenas em persistence/database.py:\n"
+            f"{_format(violations)}"
+        )
+
+    def test_sqlite3_connect_violation_is_detected(self, tmp_path):
+        entry = _temp_entry(
+            tmp_path,
+            "b3_selic_pre.infrastructure.market.bad_repo",
+            "import sqlite3\n\ndef open_db(path):\n"
+            "    return sqlite3.connect(path)\n",
+        )
+        assert _sqlite_connect_violations([entry]) == {
+            ("b3_selic_pre.infrastructure.market.bad_repo", "sqlite3.connect")
+        }
+        allowed = _temp_entry(
+            tmp_path,
+            DATABASE_MODULE,
+            "import sqlite3\n\ndef open_db(path):\n"
+            "    return sqlite3.connect(path)\n",
+        )
+        assert not _sqlite_connect_violations([allowed])
+
+    def test_extension_enabling_is_forbidden(self):
+        violations = _extension_enable_violations(_module_files())
+        assert not violations, (
+            "enable_load_extension(True) é proibido:\n"
+            f"{_format(violations)}"
+        )
+
+    def test_extension_enable_violation_is_detected(self, tmp_path):
+        entry = _temp_entry(
+            tmp_path,
+            "b3_selic_pre.infrastructure.persistence.bad",
+            "def enable(connection):\n"
+            "    connection.enable_load_extension(True)\n",
+        )
+        assert _extension_enable_violations([entry]) == {
+            (
+                "b3_selic_pre.infrastructure.persistence.bad",
+                "enable_load_extension(True)",
+            )
+        }
+        safe = _temp_entry(
+            tmp_path,
+            "b3_selic_pre.infrastructure.persistence.safe",
+            "def disable(connection):\n"
+            "    connection.enable_load_extension(False)\n",
+        )
+        assert not _extension_enable_violations([safe])
+
+    def test_dynamic_sql_is_forbidden_in_persistence(self):
+        violations = _dynamic_sql_violations(_module_files())
+        assert not violations, (
+            "SQL dinâmico é proibido na persistência fora de migrações:\n"
+            f"{_format(violations)}"
+        )
+
+    def test_dynamic_sql_violation_is_detected_and_migration_allowed(
+        self, tmp_path
+    ):
+        bad = _temp_entry(
+            tmp_path,
+            "b3_selic_pre.infrastructure.persistence.repositories.bad",
+            "def query(connection, table):\n"
+            "    return connection.execute(f'SELECT * FROM {table}')\n",
+        )
+        assert _dynamic_sql_violations([bad]) == {
+            (
+                "b3_selic_pre.infrastructure.persistence.repositories.bad",
+                "SQL dinâmico",
+            )
+        }
+        migration = _temp_entry(
+            tmp_path,
+            "b3_selic_pre.infrastructure.persistence.migrations",
+            "def set_version(connection, version):\n"
+            "    connection.execute(f'PRAGMA user_version = {version}')\n",
+        )
+        assert not _dynamic_sql_violations([migration])
+
+    def test_application_does_not_import_sqlite3(self):
+        violations = {
+            item
+            for item in _external_violations()
+            if _layer_of(item[0]) == "application" and item[1] == "sqlite3"
+        }
+        assert not violations, (
+            "A camada application não pode importar sqlite3:\n"
+            f"{_format(violations)}"
+        )
+
+_SQL_LITERAL = re.compile(
+    r"\b(SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|"
+    r"DELETE\s+FROM|CREATE\s+TABLE|DROP\s+TABLE)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _sql_literal_violations() -> set[str]:
+    violations: set[str] = set()
+    for module, path in _module_files():
+        if _layer_of(module) not in ("domain", "application"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if _SQL_LITERAL.search(node.value):
+                    violations.add(module)
+                    break
+    return violations
+
+
+class TestNoSqlInPolicies:
+    def test_application_and_domain_have_no_sql_literals(self):
+        violations = _sql_literal_violations()
+        assert not violations, (
+            "SQL deve ficar em infrastructure/persistence: "
+            f"{sorted(violations)}"
         )

@@ -64,10 +64,20 @@ class CalendarService:
         self._years: dict[int, YearHolidays | None] = {}
         self._states: dict[int, str] = {}
 
+    def _import_legacy(self: CalendarService, year: int) -> None:
+        importer = getattr(self.repository, "import_legacy_year", None)
+        if not callable(importer):
+            return
+        try:
+            importer(year)
+        except Exception:
+            pass
+
     def ensure_year(
         self: CalendarService, year: int, force: bool = False
     ) -> str:
         """Ensure the calendar of ``year`` using cache, source and fallback."""
+        self._import_legacy(year)
         if not force and self.repository.is_fresh(year):
             return self._load_cached(year)
         try:

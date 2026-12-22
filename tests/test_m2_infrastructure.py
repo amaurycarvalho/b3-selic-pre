@@ -19,7 +19,6 @@ from b3_selic_pre.infrastructure.m2.adapter import (
 )
 from b3_selic_pre.infrastructure.m2.factory import (
     M2_FALLBACK_SOURCE,
-    M2_NAMESPACE,
     M2_PRIMARY_SOURCE,
     build_m2_services,
 )
@@ -173,8 +172,7 @@ def test_factory_wires_fakes_and_namespace(tmp_path):
     assert services.primary is primary
     assert services.fallback is fallback
     assert services.raw.cache_dir == tmp_path
-    assert services.precompute.namespace == M2_NAMESPACE
-    assert services.precompute.cache_dir == tmp_path
+    assert not hasattr(services, "precompute")
 
 
 def test_factory_default_adapters_are_offline_safe():
@@ -183,4 +181,39 @@ def test_factory_default_adapters_are_offline_safe():
     assert services.primary is not None
     assert services.fallback is not None
     assert services.raw is not None
-    assert services.precompute is not None
+    assert not hasattr(services, "precompute")
+
+
+def test_market_bridge_cleans_m2_raw_only_after_90_day_ttl(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_M2,
+        RawRetentionStore,
+    )
+
+    services = build_m2_services(
+        tmp_path, primary=object(), fallback=object()
+    )
+    services.raw.write_snapshot(
+        M2_PRIMARY_SOURCE,
+        [_quote("2026-10-01", 3.0)],
+        unidade=UNIDADE_M2,
+        metodo=METODO_M2,
+        source=FONTE_M2_PRIMARIA,
+    )
+    services.bridge.import_all()
+    database = services.repository.database
+    store = RawRetentionStore(database)
+    key = f"{M2_PRIMARY_SOURCE}/snapshot.json"
+    state = store.get(DOMAIN_M2, key)
+    assert state is not None
+    mid = (datetime.now(UTC) - timedelta(days=60)).isoformat()
+    store.record(DOMAIN_M2, key, state.verified_hash, verified_at=mid)
+
+    services.bridge.import_all()
+    assert (tmp_path / "raw" / M2_PRIMARY_SOURCE / "snapshot.json").exists()
+
+    old = (datetime.now(UTC) - timedelta(days=91)).isoformat()
+    store.record(DOMAIN_M2, key, state.verified_hash, verified_at=old)
+    services.bridge.import_all()
+    assert not (tmp_path / "raw" / M2_PRIMARY_SOURCE / "snapshot.json").exists()
+    assert services.repository.read_observations("m2")

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from b3_selic_pre.application.calendar.ports import YearHolidays
-from b3_selic_pre.domain.calendar import Holiday
+from b3_selic_pre.domain.calendar import Holiday, infer_category
 
 SCHEMA_VERSION = 1
 
@@ -18,10 +18,18 @@ def _parse_holidays(raw: object) -> tuple[Holiday, ...] | None:
         for item in raw:
             if not isinstance(item, dict):
                 return None
+            day = datetime.fromisoformat(str(item["date"])).date()
+            category_raw = item.get("category")
+            category = (
+                str(category_raw)
+                if category_raw is not None
+                else infer_category(day)
+            )
             holidays.append(
                 Holiday(
-                    date=datetime.fromisoformat(str(item["date"])).date(),
+                    date=day,
                     name=str(item["name"]),
+                    category=category,
                 )
             )
     except (KeyError, TypeError, ValueError):
@@ -70,6 +78,7 @@ def encode_year(data: YearHolidays, ttl: int | None) -> dict[str, object]:
                 "date": holiday.date.isoformat(),
                 "weekday": holiday.date.weekday(),
                 "name": holiday.name,
+                "category": holiday.category,
             }
             for holiday in data.holidays
         ],

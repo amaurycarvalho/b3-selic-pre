@@ -11,13 +11,9 @@ from b3_selic_pre.application.reserves.series import (
 )
 from b3_selic_pre.domain.market import MarketQuote
 from b3_selic_pre.domain.reserves import FONTE_RESERVAS, UNIDADE_RESERVAS
-from b3_selic_pre.infrastructure.market.precompute_cache import (
-    MarketPrecomputeCache,
-)
 from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
 from b3_selic_pre.infrastructure.reserves import build_reserves_services
 from b3_selic_pre.infrastructure.reserves.adapter import BcbReservesClient
-from b3_selic_pre.infrastructure.reserves.factory import RESERVES_NAMESPACE
 
 SOURCE = "bcb_sgs_13621"
 
@@ -156,30 +152,13 @@ def test_prune_snapshot_ignores_corruption(tmp_path):
     assert cache.read_snapshot(SOURCE) is None
 
 
-def test_precompute_namespace_paths_and_reuse(tmp_path):
-    cache = MarketPrecomputeCache(tmp_path, namespace=RESERVES_NAMESPACE)
-    calls = []
-
-    def build():
-        calls.append(1)
-        return {"valor": 1}
-
-    assert cache.update_if_changed("k", {"s": "1"}, "2026-10-30", build)
-    assert not cache.update_if_changed("k", {"s": "1"}, "2026-10-30", build)
-    assert calls == [1]
-    assert RESERVES_NAMESPACE in str(cache.artifact_path("k"))
-    assert cache.manifest_path == tmp_path / RESERVES_NAMESPACE / "manifest.json"
-    assert cache.read_artifact("k") == {"valor": 1}
-
-
 def test_factory_wires_fake_source_without_network(tmp_path):
     source = object()
     services = build_reserves_services(tmp_path, source=source)
 
     assert services.source is source
     assert services.raw.cache_dir == tmp_path
-    assert services.precompute.namespace == RESERVES_NAMESPACE
-    assert services.precompute.cache_dir == tmp_path
+    assert not hasattr(services, "precompute")
 
 
 def test_factory_default_adapters_are_offline_safe():
@@ -187,4 +166,29 @@ def test_factory_default_adapters_are_offline_safe():
 
     assert services.source is not None
     assert services.raw is not None
-    assert services.precompute is not None
+    assert not hasattr(services, "precompute")
+
+
+def test_market_bridge_cleans_reserves_raw_after_30_day_ttl(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_RESERVES,
+        RawRetentionStore,
+    )
+
+    services = build_reserves_services(tmp_path, source=object())
+    services.raw.write_snapshot(
+        SOURCE, [_quote("2026-10-30", 1.0)], source=FONTE_RESERVAS
+    )
+    services.bridge.import_all()
+    database = services.repository.database
+    store = RawRetentionStore(database)
+    key = f"{SOURCE}/snapshot.json"
+    state = store.get(DOMAIN_RESERVES, key)
+    assert state is not None
+    old = (datetime.now(UTC) - timedelta(days=31)).isoformat()
+    store.record(
+        DOMAIN_RESERVES, key, state.verified_hash, verified_at=old
+    )
+    services.bridge.import_all()
+    assert not (tmp_path / "raw" / SOURCE / "snapshot.json").exists()
+    assert services.repository.read_observations("reserves_usd")

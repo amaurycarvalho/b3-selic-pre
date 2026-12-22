@@ -49,13 +49,12 @@ def _cache_for(cache: object, year: int) -> object | None:
 
 
 def _items(data: object) -> list[dict[str, str]]:
-    origin = str(getattr(data, "source", "ANBIMA"))
     return [
         {
             "data": holiday.date.isoformat(),
             "dia_semana": weekday_abbreviation(holiday.date),
             "nome": holiday.name,
-            "origem": origin,
+            "origem": holiday.category,
         }
         for holiday in getattr(data, "holidays", ())
     ]

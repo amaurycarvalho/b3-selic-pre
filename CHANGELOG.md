@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.6.0...v2.0.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **persistence:** migrate persisted histories and caches to SQLite ([#22](https://github.com/amaurycarvalho/b3-selic-pre/issues/22))
+
+### Features
+
+* **persistence:** migrate persisted histories and caches to SQLite ([#22](https://github.com/amaurycarvalho/b3-selic-pre/issues/22)) ([d2a61df](https://github.com/amaurycarvalho/b3-selic-pre/commit/d2a61df128db1e257ab6520fd4618233ba91b83e))
+
 ## [1.6.0](https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.5.1...v1.6.0) (2026-12-19)
 
 

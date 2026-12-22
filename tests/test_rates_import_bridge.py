@@ -185,6 +185,68 @@ def test_importer_records_verification_and_housekeeping_preserves_history(
     assert loaded.records == _records()
 
 
+def test_housekeeping_uses_bridge_sync_and_derives_default_lock(tmp_path):
+    cache_dir = tmp_path / "rates"
+    database = Database(tmp_path / "db.sqlite")
+    repo = SqliteRateRepository(database)
+    _seed(cache_dir, "2026-10-29")
+    _seed(cache_dir, "2026-10-30")
+    bridge = RateHistoryBridge(repo, cache_dir=cache_dir)
+    cache = DiskCache(cache_dir)
+    assert cache.housekeeping(
+        max_age_days=30, repository=repo, bridge=bridge
+    ) == []
+    assert repo.read_dates() == ["2026-10-29", "2026-10-30"]
+    assert (cache_dir / "2026-10-29.json").exists()
+    assert (cache_dir / "2026-10-30.json").exists()
+    calls = []
+    real_import = bridge.importer.import_all
+
+    def counted():
+        calls.append(1)
+        return real_import()
+
+    bridge.importer.import_all = counted
+    assert cache.housekeeping(
+        max_age_days=30, repository=repo, bridge=bridge
+    ) == []
+    assert calls == []
+    default_lock = cache_dir.parent / f".{cache_dir.name}-rates.lock"
+    assert default_lock.exists()
+
+
+def test_housekeeping_without_bridge_derives_default_rates_lock(tmp_path):
+    cache_dir = tmp_path / "rates"
+    repo = SqliteRateRepository(Database(tmp_path / "db.sqlite"))
+    _seed(cache_dir, "2026-10-30")
+    removed = DiskCache(cache_dir).housekeeping(
+        max_age_days=30, repository=repo
+    )
+    assert removed == []
+    assert repo.read_dates() == ["2026-10-30"]
+    assert (cache_dir.parent / f".{cache_dir.name}-rates.lock").exists()
+
+
+def test_housekeeping_bridge_failure_preserves_raw_files(tmp_path, caplog):
+    from b3_selic_pre.application.errors import PersistenceError
+
+    cache_dir = tmp_path / "rates"
+    repo = SqliteRateRepository(Database(tmp_path / "db.sqlite"))
+    _seed(cache_dir, "2026-10-30")
+    bridge = RateHistoryBridge(repo, cache_dir=cache_dir)
+
+    def fail():
+        raise PersistenceError("boom")
+
+    bridge.importer.import_all = fail
+    removed = DiskCache(cache_dir).housekeeping(
+        max_age_days=30, repository=repo, bridge=bridge
+    )
+    assert removed == []
+    assert (cache_dir / "2026-10-30.json").exists()
+    assert "Falha ao importar o cache bruto de taxas" in caplog.text
+
+
 def test_importer_does_not_refresh_verification_of_same_hash(tmp_path):
     from b3_selic_pre.infrastructure.persistence.raw_retention import (
         DOMAIN_RATES,
@@ -214,6 +276,71 @@ def test_importer_does_not_refresh_verification_of_same_hash(tmp_path):
     again = store.get(DOMAIN_RATES, "2026-10-30")
     assert again is not None
     assert again.verified_at == "2020-01-01T00:00:00+00:00"
+
+
+def test_bridge_note_write_invalidates_signature_and_imports_pending(
+    tmp_path,
+):
+    cache_dir = tmp_path / "rates"
+    database = Database(tmp_path / "db.sqlite")
+    repo = SqliteRateRepository(database)
+    _seed(cache_dir, "2026-10-29")
+    _seed(cache_dir, "2026-10-30")
+    bridge = RateHistoryBridge(repo, cache_dir=cache_dir)
+    repo.replace_curve(
+        "2026-10-30",
+        _records(),
+        source="GetList",
+        fetched_at="2026-10-30T12:00:00+00:00",
+    )
+    DiskCache(cache_dir).record_verified("2026-10-30", repo)
+    bridge.note_write()
+    assert bridge.ensure_ready()
+    assert repo.read_dates() == ["2026-10-29", "2026-10-30"]
+    calls = []
+    real_import = bridge.importer.import_all
+
+    def counted():
+        calls.append(1)
+        return real_import()
+
+    bridge.importer.import_all = counted
+    assert bridge.ensure_ready()
+    assert calls == []
+
+
+def test_bridge_repeated_sync_locked_skips_import_and_signature_scan(
+    tmp_path, monkeypatch
+):
+    import b3_selic_pre.infrastructure.persistence.rates_bridge as rb
+
+    cache_dir = tmp_path / "rates"
+    repo = SqliteRateRepository(Database(tmp_path / "db.sqlite"))
+    _seed(cache_dir, "2026-10-30")
+    bridge = RateHistoryBridge(repo, cache_dir=cache_dir)
+    signature_calls = []
+    import_calls = []
+    real_signature = rb._raw_signature
+
+    def counted_signature(path):
+        signature_calls.append(1)
+        return real_signature(path)
+
+    real_import = bridge.importer.import_all
+
+    def counted_import():
+        import_calls.append(1)
+        return real_import()
+
+    monkeypatch.setattr(rb, "_raw_signature", counted_signature)
+    bridge.importer.import_all = counted_import
+    assert bridge.sync_locked()
+    assert import_calls == [1]
+    assert bridge.sync_locked()
+    assert bridge.sync_locked()
+    assert import_calls == [1]
+    assert len(signature_calls) == 1
+    assert repo.read_dates() == ["2026-10-30"]
 
 
 def test_bridge_signature_cache_avoids_full_scan_and_detects_changes(

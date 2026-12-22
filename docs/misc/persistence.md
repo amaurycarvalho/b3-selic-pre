@@ -395,9 +395,19 @@ importados e permanecem intactos. A importação preserva a origem, o
 repositório de forma lazy pela assinatura dos arquivos brutos (caminho, tamanho
 e `mtime_ns`), sem reimportar a cada leitura. O backfill usa um lock dedicado de
 taxas fora de `action.lock`, nunca apaga datas do SQLite ausentes do cache bruto
-e não altera o cache bruto; por isso o histórico persistido sobrevive ao
-housekeeping de 365 dias dos arquivos antigos. Reimportações idênticas não
-reescrevem a curva, e escritas do cliente atualizam a assinatura da ponte.
+e não altera o cache bruto. Reimportações idênticas não reescrevem a curva nem
+renovam `verified_at`, e a gravação de uma curva invalida a assinatura da ponte
+em vez de marcar todo o `rates/` como sincronizado; a próxima sincronização,
+leitura repository-first ou housekeeping importa as entradas v2 pendentes.
+
+O housekeeping de `rates/*.json` importa as entradas v2 válidas ainda ausentes
+sob o mesmo lock de taxas antes da limpeza e só então remove os brutos
+verificados cujo TTL de graça configurável venceu (30 dias por padrão). Falha
+na importação automática é registrada em log e impede qualquer remoção,
+preservando todos os brutos; entradas legadas/inválidas continuam ignoradas e
+inalteradas, e arquivos recém-importados permanecem no cache durante o TTL de
+graça. O caminho de limpeza para repositórios sem `replace_curve` permanece
+inalterado.
 
 ## Catálogo de séries e fontes de mercado
 

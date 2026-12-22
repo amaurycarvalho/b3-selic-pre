@@ -158,14 +158,16 @@ class DiskCache:
         max_age_days: int | None = None,
         *,
         repository: object | None = None,
+        bridge: object | None = None,
         lock_path: str | Path | None = None,
         now: datetime | None = None,
     ) -> list[str]:
-        """Remove verified raw files whose grace TTL elapsed."""
+        """Backfill pending rates and remove verified raw files past TTL."""
         return run_housekeeping(
             self.cache_dir,
             max_age_days,
             repository=repository,
+            bridge=bridge,
             lock_path=lock_path,
             now=now,
         )

@@ -66,10 +66,17 @@ The system SHALL store cache files in an XDG-compliant directory.
 
 ### Requirement: Automatic housekeeping of old cache files
 
-O sistema SHALL remover automaticamente os arquivos brutos `rates/*.json` cuja
-curva já foi persistida com verificação no repositório, após um TTL de graça de
-30 dias contado da persistência verificada. O TTL SHALL ser configurável. A
-remoção NÃO SHALL apagar dados do repositório nem arquivos não verificados.
+O sistema SHALL importar para o repositório as entradas v2 válidas ainda
+ausentes antes de remover arquivos `rates/*.json`, e então remover apenas os
+verificados cujo TTL de graça configurável venceu (padrão de 30 dias). A
+importação e a limpeza SHALL ocorrer sob o lock de taxas. Falha de importação
+SHALL preservar os brutos e impedir a remoção, e a remoção NÃO SHALL apagar
+dados do repositório.
+
+#### Scenario: Backfill before removal
+- **WHEN** o housekeeping é executado e existem entradas v2 válidas ainda ausentes do repositório
+- **THEN** elas SHALL ser importadas e verificadas antes de qualquer remoção
+- **THEN** os arquivos recém-importados SHALL permanecer no cache durante o TTL de graça
 
 #### Scenario: Old cache files are removed during load
 - **WHEN** o sistema conclui uma carga ou atualização bem-sucedida
@@ -79,6 +86,16 @@ remoção NÃO SHALL apagar dados do repositório nem arquivos não verificados.
 #### Scenario: Unverified raw file is preserved
 - **WHEN** o arquivo bruto não tem curva correspondente persistida ou a importação falhou
 - **THEN** o arquivo SHALL NOT ser removido
+
+#### Scenario: Import failure preserves raw files
+- **WHEN** a importação automática falha durante o housekeeping
+- **THEN** nenhum arquivo bruto SHALL ser removido
+- **THEN** a falha SHALL ser registrada sem apagar dados do repositório
+
+#### Scenario: Legacy or invalid entries are preserved
+- **WHEN** o cache contém entrada legada, incompleta ou inválida
+- **THEN** ela NÃO SHALL ser importada
+- **THEN** o arquivo SHALL permanecer inalterado no cache
 
 #### Scenario: max_age_days is configurable
 - **WHEN** o sistema é inicializado com um TTL de graça diferente do padrão

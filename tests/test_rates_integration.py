@@ -381,3 +381,83 @@ def test_history_survives_raw_expiration_and_read_does_not_delete(tmp_path):
     assert saved is not None
     assert saved.records == _records("14,00")
 
+
+def test_force_write_triggers_housekeeping_backfill_of_pending_v2(tmp_path):
+    services, repo, cache_dir = _make(tmp_path)
+    cache = DiskCache(cache_dir)
+    for date_str, rate in (
+        ("2026-06-08", "13,00"),
+        ("2026-06-09", "13,10"),
+        ("2026-06-10", "13,20"),
+    ):
+        cache.put(date_str, _records(rate), source="GetDownloadFile")
+    repo.replace_curve(
+        "2026-06-08",
+        _records("13,00"),
+        source="GetDownloadFile",
+        fetched_at=FETCHED,
+    )
+    forced = _records("14,00")
+    with mock.patch(
+        "b3_selic_pre.infrastructure.cached_client.b3_client.fetch_rates_for_date",
+        return_value=(forced, "GetList"),
+    ) as mock_fetch:
+        result = services.client.fetch_rates_for_date(
+            "2026-06-17", force=True
+        )
+    assert result == forced
+    mock_fetch.assert_called_once()
+    assert repo.read_dates() == [
+        "2026-06-08",
+        "2026-06-09",
+        "2026-06-10",
+        "2026-06-17",
+    ]
+    for date_str in (
+        "2026-06-08",
+        "2026-06-09",
+        "2026-06-10",
+        "2026-06-17",
+    ):
+        assert (cache_dir / f"{date_str}.json").exists()
+
+
+def test_housekeeping_integration_failure_preserves_expired_raw(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.raw_retention import (
+        DOMAIN_RATES,
+        RawRetentionStore,
+    )
+
+    services, repo, cache_dir = _make(tmp_path)
+    cache = DiskCache(cache_dir)
+    cache.put(
+        "2026-06-09", _records("13,10"), source="GetDownloadFile"
+    )
+    old_path = cache_dir / "2026-06-09.json"
+    old = (datetime.now(UTC) - timedelta(days=40)).isoformat()
+    RawRetentionStore(repo.database).record(
+        DOMAIN_RATES, "2026-06-09", _sha256(old_path), old
+    )
+    cache.put(
+        "2026-06-10", _records("13,20"), source="GetDownloadFile"
+    )
+
+    def fail(*args, **kwargs):
+        raise PersistenceError("boom")
+
+    with mock.patch.object(repo, "replace_curve", fail):
+        removed = cache.housekeeping(
+            max_age_days=30,
+            repository=repo,
+            bridge=services.bridge,
+        )
+    assert removed == []
+    assert old_path.exists()
+    assert (cache_dir / "2026-06-10.json").exists()
+
+
+def _sha256(path):
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+

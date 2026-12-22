@@ -109,13 +109,28 @@ normalizado.
 
 ### Requirement: Importação do histórico válido do cache bruto
 
-O sistema SHALL importar para o repositório as entradas válidas e completas do
-cache bruto (`rates/*.json`) sem acessar a rede e sem modificar os arquivos.
-Entradas legadas, incompletas, vazias ou inválidas SHALL ser tratadas como miss
-e não SHALL ser importadas nem apagadas. O histórico SHALL ser reconstruído a
-partir do cache bruto quando o repositório estiver vazio ou desatualizado e
-existir bruto válido dentro do TTL de graça; após a expiração do bruto, o
-repositório permanece a fonte.
+O sistema SHALL importar as entradas v2 válidas e completas do cache bruto sem
+acessar a rede e sem modificar os arquivos, tanto na reconstrução lazy quanto no
+housekeeping. Entradas legadas, incompletas ou inválidas NÃO SHALL ser
+importadas nem apagadas. A gravação de uma curva NÃO SHALL marcar todo o cache
+como sincronizado; pendências v2 SHALL ser importadas na próxima sincronização
+ou leitura repository-first. Após a expiração do bruto, o repositório permanece
+a fonte.
+
+#### Scenario: Backfill automático no housekeeping
+- **WHEN** o housekeeping é executado e existem entradas v2 válidas ainda ausentes do repositório
+- **THEN** as curvas pendentes SHALL ser importadas com origem e `fetched_at` do cache
+- **THEN** os arquivos SHALL permanecer inalterados até o TTL de graça vencer
+
+#### Scenario: Escrita não oculta pendências
+- **WHEN** uma curva é gravada e o cache bruto contém outras entradas v2 válidas ainda não importadas
+- **THEN** a próxima sincronização ou leitura repository-first SHALL importar as pendentes
+- **THEN** o histórico pendente NÃO SHALL depender de backfill manual
+
+#### Scenario: Housekeeping repetido não renova o TTL
+- **WHEN** o housekeeping é executado novamente sem mudança no cache bruto
+- **THEN** entradas já verificadas NÃO SHALL ser reimportadas
+- **THEN** o instante de verificação existente SHALL ser preservado
 
 #### Scenario: Entradas válidas são importadas
 - **WHEN** o repositório está vazio e existem entradas `schema_version` 2 completas no cache

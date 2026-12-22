@@ -2,33 +2,19 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable
 from pathlib import Path
 
 from b3_selic_pre.infrastructure.action_lock import action_lock
 from b3_selic_pre.infrastructure.persistence.rates_importer import (
     RateHistoryImporter,
-    rate_cache_files,
+)
+from b3_selic_pre.infrastructure.persistence.rates_importer import (
+    raw_cache_signature as _raw_signature,
 )
 
 
-def _raw_signature(raw_dir: Path | None) -> str:
-    if raw_dir is None or not raw_dir.exists():
-        return ""
-    entries: list[str] = []
-    for path in rate_cache_files(raw_dir):
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        entries.append(f"{path.name}|{stat.st_size}|{stat.st_mtime_ns}")
-    return hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
-
-
-def _cache_directory(
-    raw: object | None, cache_dir: str | Path | None
-) -> Path:
+def _cache_directory(raw: object | None, cache_dir: str | Path | None) -> Path:
     if cache_dir is not None:
         return Path(cache_dir)
     if raw is not None:
@@ -110,9 +96,25 @@ class RateHistoryBridge:
             self._signature_stamp = None
         return selected
 
+    def sync_locked(
+        self: RateHistoryBridge, repository: object | None = None
+    ) -> bool:
+        """Import pending raw entries assuming the rates lock is held."""
+        selected = self._resolve_repository(repository)
+        if selected is None:
+            return False
+        if self.importer is None or not hasattr(selected, "replace_curve"):
+            return True
+        signature = self._current_signature()
+        if signature == "" or signature == self._signature:
+            self._signature = signature
+            return True
+        self.importer.import_all()
+        self._signature = signature
+        return True
+
     def ensure_ready(
-        self: RateHistoryBridge,
-        repository: object | None = None,
+        self: RateHistoryBridge, repository: object | None = None
     ) -> bool:
         """Reconstruct lazily from raw cache when present or changed."""
         selected = self._resolve_repository(repository)
@@ -121,15 +123,11 @@ class RateHistoryBridge:
         if self.importer is None or not hasattr(selected, "replace_curve"):
             return True
         signature = self._current_signature()
-        if self._signature is not None and signature == self._signature:
-            return True
-        if signature == "":
+        if signature == "" or signature == self._signature:
             self._signature = signature
             return True
         with action_lock(path=self.lock_path):
-            self.importer.import_all()
-        self._signature = signature
-        return True
+            return self.sync_locked(selected)
 
     def invalidate(self: RateHistoryBridge) -> None:
         """Force the next ``ensure_ready`` to inspect the raw cache again."""
@@ -138,16 +136,15 @@ class RateHistoryBridge:
         self._signature_stamp = None
 
     def note_write(self: RateHistoryBridge) -> None:
-        """Record that the current raw cache is already in the repository."""
-        self._signature = self._current_signature()
+        """Invalidate the cached signature after a repository write."""
+        self._signature = None
 
     def mark_synced(self: RateHistoryBridge) -> None:
         """Alias for :meth:`note_write`."""
         self.note_write()
 
     def import_all(
-        self: RateHistoryBridge,
-        repository: object | None = None,
+        self: RateHistoryBridge, repository: object | None = None
     ) -> dict[str, bool]:
         """Import all available raw entries under the dedicated rates lock."""
         selected = self._resolve_repository(repository)
@@ -160,8 +157,7 @@ class RateHistoryBridge:
 
     def read(
         self: RateHistoryBridge,
-        operation: Callable[[object], object],
-        repository: object | None = None,
+        operation: Callable[[object], object], repository: object | None = None
     ) -> object:
         """Run ``operation(repository)`` after ensuring import readiness."""
         selected = self._resolve_repository(repository)

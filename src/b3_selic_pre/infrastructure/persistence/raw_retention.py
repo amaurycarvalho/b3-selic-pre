@@ -186,6 +186,36 @@ class RawRetentionStore:
             verified_hash=str(row[3]),
         )
 
+    def states(
+        self: RawRetentionStore, domain: str
+    ) -> dict[str, VerifiedRaw]:
+        """Read all verification stamps of a domain without modifying data."""
+        if self._storage_missing():
+            return {}
+        with translate_errors(
+            "ler verificações de cache bruto"
+        ), self.database.connection() as connection:  # type: ignore[attr-defined]
+            table = connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                "AND name = 'raw_cache_state'"
+            ).fetchone()
+            if table is None:
+                return {}
+            rows = connection.execute(
+                "SELECT domain, key, verified_at, verified_hash "
+                "FROM raw_cache_state WHERE domain = ?",
+                (domain,),
+            ).fetchall()
+        return {
+            str(row[1]): VerifiedRaw(
+                domain=str(row[0]),
+                key=str(row[1]),
+                verified_at=str(row[2]),
+                verified_hash=str(row[3]),
+            )
+            for row in rows
+        }
+
     def delete(
         self: RawRetentionStore, domain: str, key: str
     ) -> None:

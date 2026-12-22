@@ -85,10 +85,11 @@ class CachedB3Client(RepositoryRateMixin, CachedReadOnlyMixin):
         ttl = self._ttl_minutes if date_str == today else None
         if self._store_curve(date_str, records, "GetList", ttl):
             self._cache.housekeeping(
-            max_age_days=self._max_age_days,
-            repository=self._repository,
-            lock_path=getattr(self._bridge, "lock_path", None),
-        )
+                max_age_days=self._max_age_days,
+                repository=self._repository,
+                bridge=self._bridge,
+                lock_path=getattr(self._bridge, "lock_path", None),
+            )
         if source_callback:
             source_callback("API B3")
         return records
@@ -110,10 +111,11 @@ class CachedB3Client(RepositoryRateMixin, CachedReadOnlyMixin):
         records = b3_client.fetch_rates_download(date_str)
         if self._store_curve(date_str, records, "GetDownloadFile", None):
             self._cache.housekeeping(
-            max_age_days=self._max_age_days,
-            repository=self._repository,
-            lock_path=getattr(self._bridge, "lock_path", None),
-        )
+                max_age_days=self._max_age_days,
+                repository=self._repository,
+                bridge=self._bridge,
+                lock_path=getattr(self._bridge, "lock_path", None),
+            )
         if source_callback:
             source_callback("Arquivo oficial B3")
         return records
@@ -140,10 +142,11 @@ class CachedB3Client(RepositoryRateMixin, CachedReadOnlyMixin):
         )
         if self._store_curve(date_str, records, source, ttl):
             self._cache.housekeeping(
-            max_age_days=self._max_age_days,
-            repository=self._repository,
-            lock_path=getattr(self._bridge, "lock_path", None),
-        )
+                max_age_days=self._max_age_days,
+                repository=self._repository,
+                bridge=self._bridge,
+                lock_path=getattr(self._bridge, "lock_path", None),
+            )
         if source_callback:
             source_callback(
                 "API B3" if source == "GetList" else "Arquivo oficial B3"
@@ -182,6 +185,7 @@ class CachedB3Client(RepositoryRateMixin, CachedReadOnlyMixin):
         self._cache.housekeeping(
             max_age_days=self._max_age_days,
             repository=self._repository,
+            bridge=self._bridge,
             lock_path=getattr(self._bridge, "lock_path", None),
         )
         self._notify_source(source_callback, cached_count, len(dates))

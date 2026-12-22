@@ -431,8 +431,12 @@ data não está localmente disponível (exceto `--no-cache`/`force`):
   última vez antes de serem regravadas com 360 min;
 - o refresh forçado (`force=True`/`--no-cache`) ignora repositório e cache
   bruto e só atualiza ambos com curva completa e válida;
-- o housekeeping de 365 dias dos arquivos brutos permanece inalterado, mas as
-  curvas já persistidas no repositório continuam consultáveis.
+- o housekeeping importa as entradas v2 válidas pendentes antes da limpeza sob
+  o mesmo lock de taxas; entradas legadas/inválidas são ignoradas e
+  preservadas, a falha de importação registra aviso e mantém todos os brutos
+  sem remoções, e os arquivos recém-importados permanecem pelo TTL de graça
+  configurável (30 dias por padrão), preservando as curvas já persistidas no
+  repositório após a expiração.
 
 Os rótulos exibidos na GUI são `API B3` (`GetList`), `Arquivo oficial B3`
 (`GetDownloadFile`) e `Histórico B3` (busca de evolução).

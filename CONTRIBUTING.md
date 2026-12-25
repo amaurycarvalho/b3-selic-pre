@@ -74,8 +74,10 @@ Verificações individuais: `make complexity`, `make duplication`,
 
 A fundação de persistência em SQLite, as guardas de arquitetura para
 `sqlite3`/SQL dinâmico, o codec decimal, os limites defensivos, a fábrica de
-repositórios, a política de retenção/TTL dos brutos, as migrações 1–4 e a
-recuperação por backup estão documentados em
+repositórios, a política de retenção/TTL dos brutos, as migrações 1–5, a
+auditoria/backfill de migração, o cache derivado de mercado em SQLite, o
+housekeeping seguro de artefatos legados e a recuperação por backup estão
+documentados em
 [docs/misc/persistence.md](docs/misc/persistence.md) e na
 [ADR-004](docs/adrs/ADR-004.md). Dados normalizados ficam em
 `<data_base>/b3-selic-pre/database/b3-selic-pre.db` (backups em `backups/`); os
@@ -91,6 +93,31 @@ make complexity
 .venv/bin/python3 -m pytest tests/test_persistence_migrations.py   tests/test_persistence_backup.py tests/test_persistence_concurrency.py   tests/test_persistence_integration.py tests/test_architecture.py
 make test  # quando a mudança tocar contratos compartilhados
 ```
+
+### Critérios TRIMS e testes de migração legada
+
+Os testes seguem TRIMS: Targeted (um comportamento/invariante por teste, sem
+cobertura especulativa), Reliable (determinísticos, isolados de rede, relógio
+real, estado global e sleeps), Informative (nome e asserções explicam o
+comportamento e a invariante violada), Maintainable (acoplados apenas a caminhos
+e contratos suportados, com fixtures compartilhadas) e Speedy (headless por
+padrão, rápidos e sem redundância). Remova testes/importações de caminhos legados
+aposentados junto com o código e mantenha o orçamento de testes de UI
+(`tests/test_ui_test_budget.py`) sem aumentar.
+
+Testes de compatibilidade com formatos legados ainda suportados (migração de
+taxas v1, JSON legado de calendário, artefatos legados) são marcados com
+`@pytest.mark.legacy_migration` para revisão periódica e devem ser removidos na
+mesma mudança que encerrar o suporte:
+
+```bash
+.venv/bin/python3 -m pytest -m legacy_migration
+```
+
+Comandos úteis de verificação local (sempre com caminhos XDG temporários):
+`b3-selic-pre auditoria-migracao`, `b3-selic-pre auditoria-migracao
+--backfill-verificacao` e `b3-selic-pre limpeza-legado` (simulação) /
+`--executar`.
 
 Para desenvolvimento local, use `make install` e rode a CLI/GUI pelo `.venv`
 com caminhos XDG temporários (por exemplo `XDG_DATA_HOME` e `XDG_CACHE_HOME`

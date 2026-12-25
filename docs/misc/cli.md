@@ -19,6 +19,8 @@ b3-selic-pre reservas [opções]
 b3-selic-pre m2 [opções]
 b3-selic-pre feriados [opções]
 b3-selic-pre diagnostico
+b3-selic-pre auditoria-migracao [opções]
+b3-selic-pre limpeza-legado [opções]
 b3-selic-pre mcp [opções]
 b3-selic-pre criar-atalho
 b3-selic-pre --help
@@ -42,6 +44,8 @@ Executar sem argumentos é equivalente a `gui`.
 | `m2`           | Consulta ou exporta o agregado monetário M2 do BCB, com janelas, base 100 e indicadores. |
 | `feriados`     | Lista, consulta ou exporta o calendário de feriados por ano.                     |
 | `diagnostico`  | Exibe em JSON o diagnóstico da configuração efetiva do SQLite (alias `diagnostico-sqlite`). |
+| `auditoria-migracao` | Emite em JSON a auditoria somente leitura dos caches legados por domínio; `--backfill-verificacao` registra carimbos ausentes. |
+| `limpeza-legado` | Simula (`dry-run`) ou remove (`--executar`) artefatos derivados legados allowlisted e verificados após o prazo de graça. |
 | `mcp`          | Inicia o servidor MCP via `stdio`, somente leitura.                              |
 | `gui`          | Abre a interface gráfica.                                                        |
 | `criar-atalho` | Cria o atalho no desktop e no menu de aplicações.                                |
@@ -475,6 +479,40 @@ defensivas e demais detalhes da base local.
 
 Códigos de retorno: `0` em sucesso, `1` em falha de persistência e `2` para
 argumentos inválidos.
+
+## `auditoria-migracao`
+
+Emite em JSON o relatório headless e somente leitura da migração por domínio
+(`rates`, `market`, `calendar`, `tesouro`, `derived_artifacts`), com contagens de
+importados, presentes, pendentes, legados, inválidos, conflitos e verificados e
+o motivo de cada preservação ou falha. Não cria nem altera banco, cache ou
+arquivos auxiliares.
+
+```bash
+b3-selic-pre auditoria-migracao
+b3-selic-pre auditoria-migracao --cache-dir /caminho/alternativo
+b3-selic-pre auditoria-migracao --backfill-verificacao
+```
+
+`--backfill-verificacao` registra carimbos em `raw_cache_state` para dados já
+persistidos cujo arquivo bruto corresponde ao SQLite (incluindo Tesouro), sem
+reimportar nem renovar carimbos existentes.
+
+## `limpeza-legado`
+
+Simula, sem remover nem gravar carimbos, a limpeza dos artefatos derivados
+legados allowlisted (`market/derived`, `market/reservas/precomputed`,
+`market/m2/precomputed`, `tesouro/analytics`, `market/precomputed` antigo e
+`market/raw/ouro_derivado`). Com `--executar`, opera sob lock, verifica o
+equivalente normalizado no SQLite, registra o carimbo na primeira execução e só
+remove o arquivo inalterado depois do prazo de graça de 30 dias. Symlinks,
+arquivos fora da allowlist, corrompidos, modificados, sem equivalente normalizado
+e `rates/*.json` são preservados e reportados.
+
+```bash
+b3-selic-pre limpeza-legado
+b3-selic-pre limpeza-legado --executar
+```
 
 ## `reservas`
 

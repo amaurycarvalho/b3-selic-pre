@@ -66,9 +66,9 @@ class M2TabController:
     def _raw(self: M2TabController) -> object:
         return self.services.raw  # type: ignore[attr-defined]
 
-    def _repository_points(
-        self: M2TabController, source: str
-    ) -> list[MarketQuote] | None:
+    def _repository(
+        self: M2TabController,
+    ) -> object | None:
         repository = getattr(self.services, "repository", None)
         if repository is None or not hasattr(
             repository, "read_observations"
@@ -83,6 +83,14 @@ class M2TabController:
                     "Falha ao reconstruir M2 no repositório: %s", exc
                 )
                 return None
+        return repository
+
+    def _repository_points(
+        self: M2TabController, source: str
+    ) -> list[MarketQuote] | None:
+        repository = self._repository()
+        if repository is None:
+            return None
         try:
             rows = repository.read_observations(  # type: ignore[attr-defined]
                 M2_SERIES, source_key=source
@@ -95,6 +103,38 @@ class M2TabController:
         if not rows:
             return None
         return observations_to_quotes(rows)
+
+    def _repository_latest(
+        self: M2TabController, source: str
+    ) -> tuple[str, str] | None:
+        repository = self._repository()
+        if repository is None or not hasattr(
+            repository, "latest_observation"
+        ):
+            return None
+        try:
+            observation = repository.latest_observation(  # type: ignore[attr-defined]
+                M2_SERIES, source_key=source
+            )
+        except Exception as exc:
+            logger.warning(
+                "Falha ao ler último ponto de M2 do repositório: %s", exc
+            )
+            return None
+        if observation is None:
+            return None
+        return (
+            str(observation.reference_date),
+            str(observation.fetched_at),
+        )
+
+    def _latest_date_for(
+        self: M2TabController, source: str
+    ) -> str | None:
+        repository_latest = self._repository_latest(source)
+        if repository_latest is not None:
+            return repository_latest[0]
+        return self._raw().snapshot_last_date(source)  # type: ignore[attr-defined]
 
     def _snapshot(
         self: M2TabController, source: str
@@ -197,8 +237,13 @@ class M2TabController:
     ) -> bool:
         if force:
             return True
-        payload = self._raw().read_snapshot(source)  # type: ignore[attr-defined]
-        latest = self._raw().snapshot_last_date(source)  # type: ignore[attr-defined]
+        repository_latest = self._repository_latest(source)
+        if repository_latest is not None:
+            latest, fetched_at = repository_latest
+            payload = {"cached_at": fetched_at}
+        else:
+            payload = self._raw().read_snapshot(source)  # type: ignore[attr-defined]
+            latest = self._raw().snapshot_last_date(source)  # type: ignore[attr-defined]
         return not snapshot_is_fresh(
             payload,
             latest,
@@ -210,7 +255,7 @@ class M2TabController:
         self: M2TabController, source: str, force: bool
     ) -> str:
         today = self._today()
-        last = self._raw().snapshot_last_date(source)  # type: ignore[attr-defined]
+        last = self._latest_date_for(source)
         if force or last is None:
             months = self.config.retencao_anos * 12
             return shift_months(date.fromisoformat(today), -months).isoformat()

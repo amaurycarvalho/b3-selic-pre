@@ -252,3 +252,51 @@ def test_config_defaults_window_to_one_year(tmp_path):
     assert controller.config.janela == "1a"
     assert M2Config().meses() == 12
     assert M2_FALLBACK_SOURCE == "bcb_sgs_27842"
+
+
+def test_refresh_after_raw_expiry_uses_repository_for_freshness_and_start(
+    tmp_path,
+):
+    stale = MarketQuote(
+        data="2026-10-01",
+        ativo=ATIVO_M2,
+        valor=10.0,
+        unidade=UNIDADE_M2,
+        origem=FONTE_M2_PRIMARIA,
+        metodo=METODO_M2,
+        extraido_em="2026-10-01T12:00:00+00:00",
+    )
+    primary = FakeSource([stale])
+    controller, services, _, _ = _controller(
+        tmp_path,
+        primary,
+        FakeSource(),
+        now=_Clock("2026-10-30T12:00:00+00:00"),
+    )
+    first = controller.refresh(force=True)
+    assert first["latest_data_date"] == "2026-10-01"
+    import shutil
+
+    shutil.rmtree(tmp_path / "raw")
+    updated = MarketQuote(
+        data="2026-10-01",
+        ativo=ATIVO_M2,
+        valor=30.0,
+        unidade=UNIDADE_M2,
+        origem=FONTE_M2_PRIMARIA,
+        metodo=METODO_M2,
+        extraido_em="2026-10-30T12:00:00+00:00",
+    )
+    primary.points = [updated]
+    primary.calls.clear()
+
+    second = controller.refresh(force=False)
+
+    assert primary.calls == [("2026-09-01", "2026-10-30")]
+    assert second["serie"]["itens"][-1]["valor"] == 30.0
+    assert (
+        services.repository.read_observations(
+            "m2", source_key=M2_PRIMARY_SOURCE
+        )[0].value
+        == 30
+    )

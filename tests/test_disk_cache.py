@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from b3_selic_pre.domain.models import RateRecord
 from b3_selic_pre.infrastructure.disk_cache import DiskCache
 from b3_selic_pre.infrastructure.persistence.database import Database
@@ -37,15 +39,15 @@ class DiskCacheTest(unittest.TestCase):
         result = self.cache.get("2026-06-17")
         self.assertEqual(result, self.records)
 
-    def test_get_corrupted_json_deletes_and_returns_none(self):
+    def test_get_corrupted_json_is_miss_and_preserved(self):
         path = self.cache._cache_path("2026-06-17")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("not valid json", encoding="utf-8")
         result = self.cache.get("2026-06-17")
         self.assertIsNone(result)
-        self.assertFalse(path.exists())
+        self.assertTrue(path.exists())
 
-    def test_get_corrupted_records_deletes_and_returns_none(self):
+    def test_get_corrupted_legacy_records_is_miss_and_preserved(self):
         path = self.cache._cache_path("2026-06-17")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
@@ -54,7 +56,7 @@ class DiskCacheTest(unittest.TestCase):
         )
         result = self.cache.get("2026-06-17")
         self.assertIsNone(result)
-        self.assertFalse(path.exists())
+        self.assertTrue(path.exists())
 
     def test_is_valid_no_ttl(self):
         self.assertTrue(self.cache._is_valid(datetime.now(timezone.utc).isoformat(), None))
@@ -109,7 +111,7 @@ class DiskCacheTest(unittest.TestCase):
         self.assertEqual(removed, [])
         self.assertTrue(self.cache._cache_path(old_date).exists())
 
-    def test_get_with_expired_ttl_returns_none_and_deletes(self):
+    def test_get_with_expired_legacy_entry_is_miss_and_preserved(self):
         past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
         path = self.cache._cache_path("2026-06-17")
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -121,7 +123,7 @@ class DiskCacheTest(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         result = self.cache.get("2026-06-17")
         self.assertIsNone(result)
-        self.assertFalse(path.exists())
+        self.assertTrue(path.exists())
 
 
 class DiskCacheIsExpiredTest(unittest.TestCase):
@@ -352,7 +354,8 @@ def test_housekeeping_import_failure_logs_and_preserves_all_raw(
     assert "Falha ao importar o cache bruto de taxas" in caplog.text
 
 
-def test_housekeeping_ignores_legacy_and_invalid_entries_unchanged(
+@pytest.mark.legacy_migration
+def test_housekeeping_migrates_legacy_and_preserves_invalid_entries(
     tmp_path,
 ):
     from b3_selic_pre.infrastructure.persistence.repositories import (
@@ -366,6 +369,7 @@ def test_housekeeping_ignores_legacy_and_invalid_entries_unchanged(
         json.dumps(
             {
                 "cached_at": "2026-10-29T12:00:00+00:00",
+                "ttl_minutes": None,
                 "records": [
                     {"day252": 1, "day360": 1, "rate": "13,65"}
                 ],
@@ -382,7 +386,8 @@ def test_housekeeping_ignores_legacy_and_invalid_entries_unchanged(
         max_age_days=30, repository=repo
     )
     assert removed == []
-    assert repo.read_dates() == ["2026-10-30"]
+    assert repo.read_dates() == ["2026-10-29", "2026-10-30"]
+    assert repo.read_curve("2026-10-29").source == "LegacyCache"
     assert legacy.read_bytes() == legacy_before
     assert invalid.read_bytes() == invalid_before
 
@@ -1014,7 +1019,7 @@ class DiskCacheIntegrityTest(unittest.TestCase):
         self.assertIsNone(self.cache.get("2026-06-17"))
         self.assertFalse(path.exists())
 
-    def test_get_legacy_entry_deletes(self):
+    def test_get_legacy_entry_is_miss_and_preserved(self):
         path = self.cache._cache_path("2026-06-17")
         path.write_text(
             json.dumps(
@@ -1027,7 +1032,7 @@ class DiskCacheIntegrityTest(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertIsNone(self.cache.get("2026-06-17"))
-        self.assertFalse(path.exists())
+        self.assertTrue(path.exists())
 
     def test_put_empty_does_not_overwrite_valid_entry(self):
         self.cache.put("2026-06-17", self.records)

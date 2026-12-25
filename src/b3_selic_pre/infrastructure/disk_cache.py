@@ -39,6 +39,15 @@ class DiskCache:
     def _cache_path(self: DiskCache, date_str: str) -> Path:
         return self.cache_dir / f"{date_str}.json"
 
+    def _delete_current_only(
+        self: DiskCache, path: Path, data: dict, read_only: bool
+    ) -> None:
+        if read_only:
+            return
+        if data.get("schema_version") != SCHEMA_VERSION:
+            return
+        path.unlink(missing_ok=True)
+
     def _read_payload(
         self: DiskCache,
         date_str: str,
@@ -48,12 +57,11 @@ class DiskCache:
         allow_expired: bool,
     ) -> tuple[dict, list[RateRecord]] | None:
         path = self._cache_path(date_str)
-        data = load_payload(path, read_only=read_only)
+        data = load_payload(path, read_only=True)
         if data is None:
             return None
         if not is_valid_entry(data):
-            if not read_only:
-                path.unlink(missing_ok=True)
+            self._delete_current_only(path, data, read_only)
             return None
         if not allow_expired and self._is_expired(data, ttl_minutes):
             if not read_only:
@@ -62,8 +70,7 @@ class DiskCache:
         try:
             return data, parse_records(data)
         except (KeyError, TypeError, ValueError):
-            if not read_only:
-                path.unlink(missing_ok=True)
+            self._delete_current_only(path, data, read_only)
             return None
 
     def get(

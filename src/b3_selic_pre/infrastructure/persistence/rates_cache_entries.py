@@ -27,6 +27,7 @@ class RateCacheEntry:
     source: str
     cached_at: str
     ttl_minutes: int | None
+    legacy: bool = False
 
 
 def rate_cache_files(cache_dir: Path) -> list[Path]:

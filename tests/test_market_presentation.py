@@ -6,6 +6,7 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from b3_selic_pre.application.market.config import MarketConfig
 from b3_selic_pre.application.market.forecast import FocusExpectation
 from b3_selic_pre.domain.market import (
     ATIVO_OURO,
@@ -598,3 +599,122 @@ def test_market_tab_applies_shared_loading_feedback_decisions():
     assert "draw_idle()" in tab_source
     assert "_warnings" in tab_source
     assert "update_idletasks" in tab_source
+
+
+def _clean_series(ativo, start=5.0):
+    base = date(2026, 10, 30)
+    return [
+        _quote(
+            (base - timedelta(days=index)).isoformat(),
+            start + (100 - index),
+            ativo=ativo,
+        )
+        for index in range(100)
+    ]
+
+
+def test_market_key_stable_and_derived_reused_after_raw_expiry(
+    tmp_path, monkeypatch
+):
+    import shutil
+
+    controller, services = _controller(
+        tmp_path,
+        sgs=FakeSgs(_clean_series(ATIVO_USD)),
+        gold=FakeGold(_clean_series(ATIVO_OURO, start=2000.0)),
+    )
+    first = controller.refresh()
+    key = controller._key()
+    assert not first["erros_persistencia"]
+    assert services.precompute.read_artifact(key) is not None
+    assert not (tmp_path / "raw" / "ouro_derivado").exists()
+    assert services.raw.read_series("yahoo_gc_f")
+
+    shutil.rmtree(tmp_path / "raw")
+
+    assert controller._key() == key
+    calls = []
+    monkeypatch.setattr(
+        controller, "_build_payload", lambda *a, **k: calls.append(1) or {}
+    )
+    second = controller.load_cache_only()
+
+    assert calls == []
+    assert second["series"] == first["series"]
+
+
+def test_market_derived_cache_invalidates_on_parameter_and_schema(
+    tmp_path,
+):
+    controller, services = _controller(
+        tmp_path,
+        sgs=FakeSgs(_clean_series(ATIVO_USD)),
+        gold=FakeGold(_clean_series(ATIVO_OURO, start=2000.0)),
+    )
+    controller.refresh()
+    old_key = controller._key()
+
+    controller.config = MarketConfig.from_mapping(
+        {"projecao": {"meses": 6}}
+    )
+    parameter_key = controller._key()
+    assert parameter_key != old_key
+    controller.load_cache_only()
+    assert services.precompute.read_artifact(parameter_key) is not None
+
+    controller.config = MarketConfig.from_mapping({"schema_version": 2})
+    schema_key = controller._key()
+    assert schema_key != parameter_key
+    controller.load_cache_only()
+    assert services.precompute.read_artifact(schema_key) is not None
+
+
+def test_market_corrupted_derived_payload_recalculates_from_repository(
+    tmp_path, monkeypatch
+):
+    controller, services = _controller(
+        tmp_path,
+        sgs=FakeSgs(_clean_series(ATIVO_USD)),
+        gold=FakeGold(_clean_series(ATIVO_OURO, start=2000.0)),
+    )
+    controller.refresh()
+    key = controller._key()
+    with services.precompute.repository.database.connection() as connection:
+        connection.execute(
+            "UPDATE derived_payload_cache SET payload_json = '{bad' "
+            "WHERE cache_key = ?",
+            (key,),
+        )
+    original = controller._build_payload
+    calls = []
+    monkeypatch.setattr(
+        controller,
+        "_build_payload",
+        lambda *a, **k: calls.append(1) or original(*a, **k),
+    )
+
+    payload = controller.load_cache_only()
+
+    assert calls
+    assert payload["series"][ATIVO_USD]["itens"]
+    assert services.precompute.read_artifact(key) is not None
+
+
+def test_market_gold_legacy_fallback_is_read_only_without_series(tmp_path):
+    controller, services = _controller(tmp_path)
+    gold = _series(ATIVO_OURO, start=300.0)
+    services.raw.write_quotes(GOLD_SOURCE, gold)
+    raw_files = sorted(
+        path.relative_to(tmp_path)
+        for path in (tmp_path / "raw").rglob("*")
+        if path.is_file()
+    )
+
+    payload = controller.load_cache_only()
+
+    assert payload["series"][ATIVO_OURO]["itens"]
+    assert sorted(
+        path.relative_to(tmp_path)
+        for path in (tmp_path / "raw").rglob("*")
+        if path.is_file()
+    ) == raw_files

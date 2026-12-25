@@ -57,11 +57,19 @@ anteriores.
 ### Requirement: Rastreabilidade de origem e recência
 O sistema SHALL registrar por data validada a origem efetiva (`GetList` ou
 `GetDownloadFile`), o instante `fetched_at` e o `ttl_minutes` aplicável,
-preservando a origem mesmo quando a aquisição usou fallback.
+preservando a origem mesmo quando a aquisição usou fallback. Para curvas
+importadas de cache legado sem origem comprovável, SHALL registrar a origem
+legada explícita, preservando `fetched_at` derivado de `cached_at` e o TTL
+válido do arquivo.
 
 #### Scenario: Origem efetiva registrada
 - **WHEN** uma data passada é obtida via `GetDownloadFile` ou via fallback `GetList`
 - **THEN** a origem efetivamente utilizada SHALL ser registrada na persistência
+
+#### Scenario: Origem legada não é inventada
+- **WHEN** uma curva válida é importada de um arquivo legado sem campo de origem
+- **THEN** a persistência SHALL registrar origem legada explícita
+- **THEN** a origem NÃO SHALL ser inferida como `GetList` ou `GetDownloadFile` sem evidência
 
 #### Scenario: Recência preservada
 - **WHEN** a data corrente é persistida com TTL configurado
@@ -70,7 +78,6 @@ preservando a origem mesmo quando a aquisição usou fallback.
 #### Scenario: Data passada sem expiração
 - **WHEN** uma data anterior à data corrente é persistida
 - **THEN** ela SHALL ser tratada como válida independentemente da idade
-
 ### Requirement: TTL da data corrente e retenção histórica
 
 O sistema SHALL aplicar expiração TTL somente à data corrente, usando
@@ -109,16 +116,15 @@ normalizado.
 
 ### Requirement: Importação do histórico válido do cache bruto
 
-O sistema SHALL importar as entradas v2 válidas e completas do cache bruto sem
-acessar a rede e sem modificar os arquivos, tanto na reconstrução lazy quanto no
-housekeeping. Entradas legadas, incompletas ou inválidas NÃO SHALL ser
-importadas nem apagadas. A gravação de uma curva NÃO SHALL marcar todo o cache
-como sincronizado; pendências v2 SHALL ser importadas na próxima sincronização
-ou leitura repository-first. Após a expiração do bruto, o repositório permanece
-a fonte.
+O sistema SHALL importar do cache bruto, sem rede e sem alterar arquivos,
+entradas v2 válidas e entradas legadas estruturalmente válidas para datas
+ausentes no SQLite, sem sobrescrever dados existentes. Entradas legadas
+inválidas permanecem miss e preservadas; pendências válidas são importadas na
+próxima sincronização e o repositório permanece a fonte após a expiração do
+bruto.
 
 #### Scenario: Backfill automático no housekeeping
-- **WHEN** o housekeeping é executado e existem entradas v2 válidas ainda ausentes do repositório
+- **WHEN** o housekeeping é executado e existem entradas válidas ainda ausentes do repositório
 - **THEN** as curvas pendentes SHALL ser importadas com origem e `fetched_at` do cache
 - **THEN** os arquivos SHALL permanecer inalterados até o TTL de graça vencer
 
@@ -138,8 +144,15 @@ a fonte.
 - **THEN** os arquivos brutos SHALL permanecer inalterados durante a importação
 
 #### Scenario: Entradas legadas não são ressuscitadas
-- **WHEN** o cache contém arquivo sem metadados de completude ou com esquema legado
-- **THEN** ele SHALL ser tratado como miss, não importado e preservado no disco
+- **WHEN** o cache contém arquivo legado malformado, vazio, com registro inválido ou data conflitante já persistida
+- **THEN** ele SHALL ser tratado como miss ou conflito conforme o caso
+- **THEN** ele NÃO SHALL ser importado
+- **THEN** o arquivo SHALL ser preservado no disco
+
+#### Scenario: Entradas legadas válidas são migradas
+- **WHEN** existem arquivos legados com `cached_at`, `ttl_minutes` e registros válidos para datas ausentes
+- **THEN** as curvas SHALL ser validadas e importadas com origem legada explícita
+- **THEN** os arquivos legados SHALL permanecer inalterados no disco
 
 #### Scenario: Reconstrução lazy a partir do cache bruto
 - **WHEN** o repositório está vazio ou o cache bruto mudou e o bruto está disponível
@@ -158,7 +171,6 @@ a fonte.
 #### Scenario: Reconstrução lazy não esvazia o repositório
 - **WHEN** o cache bruto não tem arquivos válidos para uma data já persistida
 - **THEN** a data e seus registros SHALL permanecer no SQLite
-
 ### Requirement: Consultas locais por data, intervalo e prazo
 O sistema SHALL consultar o repositório por data específica, intervalo de
 datas, `day_252`, `day_360`, lista de datas e metadados por data, retornando

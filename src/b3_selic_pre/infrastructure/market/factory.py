@@ -65,14 +65,17 @@ def build_market_services(
     """Build the market services, allowing fake adapters for tests."""
     market_config = config or MarketConfig()
     raw_cache = raw or MarketRawCache(cache_dir, market_config, calendar)
-    precompute_cache = precompute or MarketPrecomputeCache(
-        cache_dir, market_config
-    )
     selected_dir = resolve_test_cache_dir(
         cache_dir, raw, precompute
     )
     repo = select_market_repository(
         repository, database, selected_dir
+    )
+    precompute_cache = precompute or MarketPrecomputeCache(
+        cache_dir,
+        market_config,
+        database=database,
+        repository=repo,
     )
     importer = MarketImporter(repo, raw=raw_cache)
     bridge = MarketRepositoryBridge(

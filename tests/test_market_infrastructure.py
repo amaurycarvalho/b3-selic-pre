@@ -339,8 +339,13 @@ def test_raw_cache_read_only_does_not_modify(tmp_path):
     assert before == after
 
 
+def _precompute(tmp_path):
+    database = Database(tmp_path / "precompute.db")
+    return MarketPrecomputeCache(tmp_path, database=database), database
+
+
 def test_precompute_reuse_invalidation_and_failure(tmp_path):
-    cache = MarketPrecomputeCache(tmp_path)
+    cache, _ = _precompute(tmp_path)
     calls = []
 
     def build():
@@ -364,15 +369,43 @@ def test_precompute_reuse_invalidation_and_failure(tmp_path):
     assert not cache.update_if_changed("d", {"s": "4"}, "2026-11-01", lambda: None)
 
 
-def test_precompute_artifact_and_manifest(tmp_path):
-    cache = MarketPrecomputeCache(tmp_path)
+def test_precompute_sqlite_roundtrip_checksum_and_schema(tmp_path):
+    cache, database = _precompute(tmp_path)
     cache.write_artifact("k", {"buckets": []}, {"s": "1"}, "2026-10-30")
 
     assert cache.read_artifact("k") == {"buckets": []}
-    manifest = cache.load_manifest()
-    assert manifest["latest_data_date"] == "2026-10-30"
-    assert "k" in manifest["keys"]
-    assert cache.stale_keys("other") == ["k"]
+    with database.connection() as connection:
+        row = connection.execute(
+            "SELECT checksum_sha256, payload_json FROM derived_payload_cache "
+            "WHERE cache_key = 'k'"
+        ).fetchone()
+        assert row is not None
+        connection.execute(
+            "UPDATE derived_payload_cache SET payload_json = ? "
+            "WHERE cache_key = 'k'",
+            ('{"buckets":[1]}',),
+        )
+    assert cache.read_artifact("k") is None
+
+    cache.write_artifact("k", {"buckets": [2]}, {"s": "1"}, "2026-10-30")
+    with database.connection() as connection:
+        connection.execute(
+            "UPDATE derived_payload_cache SET schema_version = 1 "
+            "WHERE cache_key = 'k'"
+        )
+    assert cache.read_artifact("k") is None
+
+
+def test_precompute_retention_removes_only_expired(tmp_path):
+    cache, _ = _precompute(tmp_path)
+    cache.write_artifact("old", {}, {"s": "1"}, "2019-01-01")
+    cache.write_artifact("new", {}, {"s": "1"}, "2026-10-30")
+
+    removed = run_precompute_housekeeping(cache, "2026-10-30")
+
+    assert removed == ["old"]
+    assert cache.read_artifact("new") == {}
+    assert cache.read_artifact("old") is None
 
 
 def test_housekeeping_removes_verified_expired_and_keeps_recent(tmp_path):
@@ -400,24 +433,16 @@ def test_housekeeping_removes_verified_expired_and_keeps_recent(tmp_path):
     assert corrupt.exists()
 
 
-def test_housekeeping_precompute_and_relative_reference(tmp_path):
-    cache = MarketPrecomputeCache(tmp_path)
-    cache.write_artifact("old", {}, {"s": "1"}, "2019-01-01")
-    cache.write_artifact("new", {}, {"s": "1"}, "2026-10-30")
-
-    removed = run_precompute_housekeeping(cache, "2026-10-30")
-
-    assert removed == ["old"]
-    assert cache.read_artifact("new") == {}
-    assert cache.read_artifact("old") is None
-
-
 def test_housekeeping_expired_and_shift_year(tmp_path):
     assert expired("2019-01-01", "2026-10-30")
     assert not expired("2026-10-30", "2026-10-30")
     assert not expired("invalida", "2026-10-30")
     assert not expired("2019-01-01", "invalida")
-    result = run_housekeeping(tmp_path, "2026-10-30")
+    result = run_housekeeping(
+        tmp_path,
+        "2026-10-30",
+        database=Database(tmp_path / "housekeeping.db"),
+    )
     assert set(result) == {"raw", "precomputed"}
 
 

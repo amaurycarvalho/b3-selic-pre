@@ -16,7 +16,9 @@ from b3_selic_pre.infrastructure.persistence.decimal_codec import (
 )
 
 RATE_FIELD = "b3_selic_rates.rate"
-RATE_SOURCES = frozenset({"GetList", "GetDownloadFile"})
+RATE_SOURCES = frozenset(
+    {"GetList", "GetDownloadFile", "LegacyCache"}
+)
 
 
 def require_iso_date(value: object, field: str) -> str:

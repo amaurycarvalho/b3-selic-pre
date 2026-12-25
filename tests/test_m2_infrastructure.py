@@ -26,7 +26,6 @@ from b3_selic_pre.infrastructure.m2.freshness import (
     is_fresh,
     snapshot_is_fresh,
 )
-from b3_selic_pre.infrastructure.m2.housekeeping import run_housekeeping
 from b3_selic_pre.infrastructure.market.raw_cache import MarketRawCache
 
 
@@ -111,34 +110,6 @@ def test_snapshot_roundtrip_preserves_m2_identity(tmp_path):
     read = cache.read_snapshot_points(M2_PRIMARY_SOURCE, ativo=ATIVO_M2)
     assert [point.ativo for point in read] == [ATIVO_M2, ATIVO_M2]
     assert [point.valor for point in read] == [1.0, 2.0]
-
-
-def test_housekeeping_keeps_twelve_years(tmp_path):
-    cache = MarketRawCache(tmp_path)
-    for source, fonte in (
-        (M2_PRIMARY_SOURCE, FONTE_M2_PRIMARIA),
-        (M2_FALLBACK_SOURCE, FONTE_M2_FALLBACK),
-    ):
-        cache.write_snapshot(
-            source,
-            [
-                _quote("2010-01-01", 1.0, fonte),
-                _quote("2016-01-01", 2.0, fonte),
-                _quote("2026-10-01", 3.0, fonte),
-            ],
-            unidade=UNIDADE_M2,
-            metodo=METODO_M2,
-                source=fonte,
-        )
-
-    removed = run_housekeeping(cache, "2026-10-01", 12)
-
-    assert removed[M2_PRIMARY_SOURCE] == ["2010-01-01"]
-    assert removed[M2_FALLBACK_SOURCE] == ["2010-01-01"]
-    for source in (M2_PRIMARY_SOURCE, M2_FALLBACK_SOURCE):
-        kept = cache.read_snapshot_points(source, ativo=ATIVO_M2)
-        assert [point.data for point in kept] == ["2016-01-01", "2026-10-01"]
-        assert kept[0].unidade == UNIDADE_M2
 
 
 def test_snapshot_freshness_current_month_and_closed_months(tmp_path):

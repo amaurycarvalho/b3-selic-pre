@@ -19,6 +19,8 @@ SUBCOMMANDS = (
     "feriados",
     "diagnostico",
     "diagnostico-sqlite",
+    "auditoria-migracao",
+    "limpeza-legado",
     "mcp",
     "gui",
     "criar-atalho",
@@ -399,6 +401,36 @@ def build_parser() -> argparse.ArgumentParser:
         "diagnostico",
         aliases=["diagnostico-sqlite"],
         help="Exibe o diagnóstico da configuração SQLite em JSON.",
+    )
+
+    auditoria = subparsers.add_parser(
+        "auditoria-migracao",
+        help="Emite em JSON a auditoria somente leitura dos caches.",
+    )
+    auditoria.add_argument(
+        "--cache-dir",
+        default=None,
+        help="Diretório raiz de cache alternativo (padrão: XDG).",
+    )
+    auditoria.add_argument(
+        "--backfill-verificacao",
+        action="store_true",
+        help="Registra carimbos ausentes de dados já persistidos.",
+    )
+
+    limpeza = subparsers.add_parser(
+        "limpeza-legado",
+        help="Simula ou remove artefatos derivados legados allowlisted.",
+    )
+    limpeza.add_argument(
+        "--cache-dir",
+        default=None,
+        help="Diretório raiz de cache alternativo (padrão: XDG).",
+    )
+    limpeza.add_argument(
+        "--executar",
+        action="store_true",
+        help="Remove de fato artefatos verificados com prazo vencido.",
     )
 
     mcp = subparsers.add_parser(

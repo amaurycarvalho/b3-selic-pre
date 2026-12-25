@@ -169,14 +169,16 @@ A busca de evolução consulta 5 datas (hoje, 7, 14, 21 e 28 dias atrás) em par
 (5 workers). Falhas de comunicação por data são isoladas e a data fica sem registros,
 sem interromper as demais.
 
-Os controles de janela (`30 dias` a `Tudo`) e amostragem (`Semanal`, `Fibonacci`,
+Os Os controles de janela (`30 dias` a `Tudo`) e amostragem (`Semanal`, `Fibonacci`,
 `Quinzenal`, `Mensal`, `Aleatório` e `Mediana`) da aba SELIC Pré leem o
 repositório SQLite local (`b3_selic_rates`) com backfill lazy do cache bruto
 válido e fallback para `rates/*.json`, em modo somente leitura: não consultam a
 B3, não alteram o cache bruto e não mudam o fluxo de carga acima. A janela
 `Tudo` inclui datas persistidas que já saíram da retenção bruta. Entradas
-legadas ou incompletas continuam tratadas como miss e não são importadas nem
-apagadas.
+legadas v1 estruturalmente válidas para datas ausentes são migradas pelo
+adaptador legado com origem explícita `LegacyCache`, normalização de literais e
+preservação do arquivo; entradas legadas inválidas continuam miss, não são
+importadas nem apagadas e permanecem disponíveis para auditoria.
 
 ## Retry e timeouts
 
@@ -243,24 +245,39 @@ seguem o fluxo de erro da aplicação, sem retry.
   origem de cada item. O arquivo legado pode ser removido pelo housekeeping
   somente após migração verificada e TTL de graça de 30 dias.
 - **Mercado, reservas e M2** compartilham o cache bruto por fonte/data em
-  `$XDG_CACHE_HOME/b3-selic-pre/market/raw/`; apenas o artefato pré-calculado de
-  mercado permanece em `$XDG_CACHE_HOME/b3-selic-pre/market/precomputed/` (com
-  equivalência e ganho de desempenho medidos em `persistence.md`); reservas e M2
-  não usam artefatos derivados e são calculados a partir do repositório. As
-  observações
-  normalizadas e as expectativas Focus ficam no SQLite (`b3-selic-pre.db`) e são
-  consultadas repository-first por GUI, CLI e MCP. O cache bruto fica como
-  auditoria/fallback temporário por 30 dias pós-verificação (90 dias para M2 e
-  snapshots mensais), removível apenas sob lock após hash e linhas conferirem;
-  após expirar, o SQLite continua respondendo sem rede, sem esvaziar nem
-  recriar arquivos brutos. A reconstrução lazy a partir do cache bruto não
-  acessa a rede nem altera arquivos; o fallback legado é usado apenas quando não
-  há dados persistidos aplicáveis. O artefato de mercado permanece justificado
-  pelo benchmark; derivados de reservas e M2 foram removidos. Falha de persistência é
+  `$XDG_CACHE_HOME/b3-selic-pre/market/raw/`; o payload derivado de mercado é
+  persistido no SQLite em `derived_payload_cache` (com equivalência e ganho de
+  desempenho medidos em `persistence.md`), chaveado pelo estado normalizado do
+  repositório (`market_import_state`), parâmetros de resolução/projeção e
+  versão do esquema, validado por checksum e retido por três anos. O ouro em
+  R$/g não gera mais arquivos `ouro_derivado`: é derivado na leitura de XAU/USD e
+  USD/BRL persistidos, com fallback somente leitura ao artefato legado em bases
+  não migradas. Reservas e M2 não usam artefatos derivados e são calculados a
+  partir do repositório; frescor e início incremental consultam o SQLite primeiro
+  quando a série está persistida, mantendo o snapshot bruto como
+  aquisição/auditoria. As observações normalizadas e as expectativas Focus ficam
+  no SQLite (`b3-selic-pre.db`) e são consultadas repository-first por GUI, CLI
+  e MCP. O cache bruto fica como auditoria/fallback temporário por 30 dias
+  pós-verificação (90 dias para M2 e snapshots mensais), removível apenas sob
+  lock após hash e linhas conferirem; após expirar, o SQLite continua
+  respondendo sem rede, sem esvaziar nem recriar arquivos brutos. A reconstrução
+  lazy a partir do cache bruto não acessa a rede nem altera arquivos; o fallback
+  legado é usado apenas quando não há dados persistidos aplicáveis. Derivados
+  legados de reservas e M2 foram removidos do caminho normal. Falha de persistência é
   `PersistenceError`, distinta de `CommunicationError` e de erro de fonte,
   preserva o cache bruto e os dados anteriores e é reportada sem rebaixar o
   resultado da aquisição. Todos os clients usam timeout, retry transitório com
   backoff e erros de fonte explícitos.
+
+- **Auditoria e housekeeping:** `b3-selic-pre auditoria-migracao` emite um
+  relatório JSON somente leitura por domínio com contagens e motivos de
+  importação, presença, pendência, conflito, invalidez, falha e verificação;
+  `--backfill-verificacao` grava carimbos ausentes apenas quando o bruto
+  corresponde aos dados persistidos, incluindo Tesouro. `b3-selic-pre
+  limpeza-legado` simula e `--executar` remove sob lock apenas artefatos
+  derivados allowlisted e verificados após o prazo de graça de 30 dias,
+  preservando symlinks, corrompidos, modificados, desconhecidos e
+  `rates/*.json`.
 
 ## Tesouro Transparente (CKAN)
 
@@ -389,8 +406,11 @@ normalizados, sem parse de CSV e sem rede; a invalidação é por hash da origem
 (vendas afetam demanda/fluxo; recompra afeta fluxo; estoque/BTD afetam estoque).
 O caminho padrão não grava nem lê snapshots JSON em `analytics/series/`; os
 arquivos JSON de `$XDG_CACHE_HOME/b3-selic-pre/tesouro/analytics/` existentes
-são legados ignorados e podem ser removidos após a migração verificada, sem
-afetar as séries. Sem dados no repositório nem cache bruto,
+são legados ignorados e elegíveis ao housekeeping seguro (`limpeza-legado` com
+verificação no SQLite e prazo de graça), sem afetar as séries. O backfill de
+verificação também cobre o Tesouro: quando `import_sha256` de `source_metadata`
+confere com o CSV/BTD e a origem tem linhas, o carimbo é registrado sem
+reimportar nem alterar o bruto. Sem dados no repositório nem cache bruto,
 a sub-aba orienta clicar em `Atualizar`.
 
 ### Semântica de valor e quantidade
@@ -425,18 +445,22 @@ data não está localmente disponível (exceto `--no-cache`/`force`):
 - datas passadas não expiram;
 - apenas resultados não vazios, completos e válidos na escala 2 são gravados no
   cache bruto e no SQLite, preservando o literal original da taxa;
-- entradas vazias, incompletas ou legadas são tratadas como miss e re-buscadas,
-  sem serem ressuscitadas no backfill;
+- entradas vazias ou incompletas do schema corrente v2 são tratadas como miss e
+  podem ser removidas/regravadas; entradas legadas v1 válidas são migradas pelo
+  adaptador legado para datas ausentes com origem `LegacyCache`, sem sobrescrever
+  datas existentes, e entradas legadas inválidas continuam miss e preservadas;
 - entradas antigas com `ttl_minutes: 30` mantêm o TTL gravado e expiram uma
   última vez antes de serem regravadas com 360 min;
 - o refresh forçado (`force=True`/`--no-cache`) ignora repositório e cache
   bruto e só atualiza ambos com curva completa e válida;
-- o housekeeping importa as entradas v2 válidas pendentes antes da limpeza sob
-  o mesmo lock de taxas; entradas legadas/inválidas são ignoradas e
-  preservadas, a falha de importação registra aviso e mantém todos os brutos
-  sem remoções, e os arquivos recém-importados permanecem pelo TTL de graça
-  configurável (30 dias por padrão), preservando as curvas já persistidas no
-  repositório após a expiração.
+- o housekeeping importa as entradas v2 válidas e as legadas v1 elegíveis
+  pendentes antes da limpeza sob o mesmo lock de taxas; entradas legadas
+  inválidas são ignoradas e preservadas, os arquivos legados válidos não são
+  removidos automaticamente (não há metadados que comprovem completude), a
+  falha de importação registra aviso e mantém todos os brutos sem remoções, e os
+  arquivos v2 recém-importados permanecem pelo TTL de graça configurável (30
+  dias por padrão), preservando as curvas já persistidas no repositório após a
+  expiração.
 
 Os rótulos exibidos na GUI são `API B3` (`GetList`), `Arquivo oficial B3`
 (`GetDownloadFile`) e `Histórico B3` (busca de evolução).

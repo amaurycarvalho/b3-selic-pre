@@ -154,7 +154,7 @@ def test_backup_with_wal_and_restore_preserves_all_domains(tmp_path):
     with database.connection() as connection:
         assert connection.execute(
             "PRAGMA user_version"
-        ).fetchone()[0] == 4
+        ).fetchone()[0] == 5
     assert_all_domains(database)
 
 

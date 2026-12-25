@@ -56,6 +56,7 @@ testpaths = ["tests"]
 markers = [
     "slow: deselected by default via addopts",
     "ui: test requires a display/Tk and must be counted by the UI test budget",
+    "legacy_migration: legacy-format migration contract tests for periodic review",
 ]
 addopts = ["-m", "not slow"]
 

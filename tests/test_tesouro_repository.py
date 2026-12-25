@@ -68,7 +68,7 @@ def _sale(pu="15000.123456", data="2026-10-01", valor="30000.00"):
 
 def test_migration_creates_schema_constraints_and_version(tmp_path):
     database = _db(tmp_path)
-    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 4
+    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 5
     with database.connection() as connection:
         version = connection.execute(
             "PRAGMA user_version"
@@ -85,7 +85,7 @@ def test_migration_creates_schema_constraints_and_version(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type = 'index'"
             )
         }
-    assert version == 4
+    assert version == 5
     assert TABLES <= tables
     assert "idx_treasury_sales_date" in indexes
     assert "idx_treasury_inventory_month" in indexes

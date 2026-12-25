@@ -14,11 +14,9 @@ from b3_selic_pre.presentation.market_sources import (
     FETCH_DAYS,
     FOCUS_DOCUMENT,
     FOCUS_SOURCE,
-    GOLD_SOURCE,
     SGS_SOURCE,
     YAHOO_SOURCE,
     _focus_payload,
-    derive_gold_series,
     dol_ticker,
 )
 
@@ -88,12 +86,6 @@ class RefreshMixin:
         if not xau:
             return
         self._raw().write_quotes(YAHOO_SOURCE, xau)
-        raw_usd = self._raw().read_series(SGS_SOURCE, inicio, today)
-        if not raw_usd:
-            raw_usd = self._raw().read_series(B3_SOURCE, inicio, today)
-        derived = derive_gold_series(raw_usd, xau)
-        if derived:
-            self._raw().write_quotes(GOLD_SOURCE, derived)
 
     def _import_repository(
         self: RefreshMixin, errors: list[str]

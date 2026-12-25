@@ -221,15 +221,69 @@ def _dispatch_curve(
     )
 
 
-def _dispatch_other(
-    args: argparse.Namespace, settings: Settings, active_log: Path | None
-) -> int | None:
+def _dispatch_migration_audit(args: argparse.Namespace) -> int:
+    import json
+
+    from b3_selic_pre.infrastructure.persistence.database import Database
+    from b3_selic_pre.infrastructure.persistence.migration_report import (
+        build_migration_report,
+    )
+    from b3_selic_pre.infrastructure.persistence.verification_backfill import (
+        backfill_verifications,
+    )
+
+    database = Database()
+    if args.backfill_verificacao:
+        backfill_verifications(
+            database, cache_root=args.cache_dir
+        )
+    print(
+        json.dumps(
+            build_migration_report(database, cache_root=args.cache_dir),
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _dispatch_legacy_cleanup(args: argparse.Namespace) -> int:
+    import json
+
+    from b3_selic_pre.infrastructure.persistence.database import Database
+    from b3_selic_pre.infrastructure.persistence.legacy_artifacts import (
+        housekeeping_legacy_artifacts,
+    )
+
+    result = housekeeping_legacy_artifacts(
+        args.cache_dir,
+        database=Database(),
+        dry_run=not args.executar,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _dispatch_maintenance(args: argparse.Namespace) -> int | None:
     if args.comando in ("diagnostico", "diagnostico-sqlite"):
         from b3_selic_pre.infrastructure.persistence.diagnostics import (
             build_diagnostics,
         )
 
         return cli_diagnostics.diagnostico(build_diagnostics)
+    if args.comando == "auditoria-migracao":
+        return _dispatch_migration_audit(args)
+    if args.comando == "limpeza-legado":
+        return _dispatch_legacy_cleanup(args)
+    return None
+
+
+def _dispatch_other(
+    args: argparse.Namespace, settings: Settings, active_log: Path | None
+) -> int | None:
+    maintenance = _dispatch_maintenance(args)
+    if maintenance is not None:
+        return maintenance
     if args.comando in _TESOURO_HANDLERS:
         handler = getattr(cli_commands, _TESOURO_HANDLERS[args.comando])
         return _dispatch_tesouro(args, handler)

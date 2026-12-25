@@ -414,6 +414,76 @@ def test_housekeeping_repeated_does_not_renew_verified_at(tmp_path):
     assert (cache_dir / "2026-10-30.json").exists()
 
 
+class DiskCacheEntryReadTest(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = Path(__file__).parent / "__cache_entry_test__"
+        self.tmpdir.mkdir(exist_ok=True)
+        self.cache = DiskCache(cache_dir=str(self.tmpdir))
+        self.records = [RateRecord(day252=1, day360=1, rate="14,65")]
+
+    def tearDown(self):
+        import shutil
+
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _write_expired(self, date_str="2026-06-17"):
+        path = self.cache._cache_path(date_str)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        old = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+        path.write_text(
+            json.dumps(
+                {
+                    "schema_version": 2,
+                    "cached_at": old,
+                    "ttl_minutes": 30,
+                    "complete": True,
+                    "expected_count": 1,
+                    "source": "GetList",
+                    "records": [
+                        {"day252": 1, "day360": 1, "rate": "14,65"}
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path, old
+
+    def test_get_entry_allow_expired_returns_metadata_without_removal(self):
+        path, old = self._write_expired()
+        entry = self.cache.get_entry(
+            "2026-06-17", ttl_minutes=30, allow_expired=True
+        )
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry.records, self.records)
+        self.assertEqual(entry.cached_at, old)
+        self.assertEqual(entry.source, "GetList")
+        self.assertEqual(entry.count, 1)
+        self.assertTrue(path.exists())
+        self.assertEqual(
+            self.cache.get_entry("2026-06-17", ttl_minutes=30), None
+        )
+        self.assertTrue(path.exists())
+
+    def test_get_entry_corrupt_and_incomplete_are_miss_without_mutation(self):
+        corrupt = self.cache._cache_path("2026-06-16")
+        corrupt.parent.mkdir(parents=True, exist_ok=True)
+        corrupt.write_text("not json", encoding="utf-8")
+        incomplete = self.cache._cache_path("2026-06-15")
+        incomplete.write_text(
+            json.dumps({"schema_version": 2, "complete": False}),
+            encoding="utf-8",
+        )
+        before = (corrupt.read_bytes(), incomplete.read_bytes())
+        self.assertIsNone(self.cache.get_entry("2026-06-16"))
+        self.assertIsNone(self.cache.get_entry("2026-06-15"))
+        self.assertEqual((corrupt.read_bytes(), incomplete.read_bytes()), before)
+
+    def test_get_entry_default_keeps_ttl_semantics(self):
+        self._write_expired()
+        self.assertIsNone(self.cache.get_entry("2026-06-17", ttl_minutes=30))
+        self.assertIsNone(self.cache.get("2026-06-17", ttl_minutes=30))
+
+
 class CachedB3ClientTest(unittest.TestCase):
     def setUp(self):
         self.tmpdir = Path(__file__).parent / "__cache_client_test__"

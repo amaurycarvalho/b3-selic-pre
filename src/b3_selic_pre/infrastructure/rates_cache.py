@@ -102,10 +102,11 @@ class RateHistoryCacheReader:
         self: RateHistoryCacheReader,
         date_str: str,
         requested_ttl: int | None,
+        *,
+        allow_expired: bool = False,
     ) -> RateCurveSnapshot | None:
         if self.repository is None:
             return None
-        self._ensure_ready()
         try:
             snapshot = self.repository.read_curve(  # type: ignore[attr-defined]
                 date_str
@@ -117,6 +118,8 @@ class RateHistoryCacheReader:
             return None
         if snapshot is None:
             return None
+        if allow_expired:
+            return snapshot
         now = datetime.now(UTC)
         today = now.date().isoformat()
         if curve_expired(
@@ -129,6 +132,34 @@ class RateHistoryCacheReader:
         ):
             return None
         return snapshot
+
+    def get_snapshot(
+        self: RateHistoryCacheReader,
+        date_str: str,
+        *,
+        allow_expired: bool = False,
+    ) -> RateCurveSnapshot | None:
+        """Read one date repository-first with optional expired fallback."""
+        snapshot = self._repo_snapshot(
+            date_str, self.ttl_minutes, allow_expired=allow_expired
+        )
+        if snapshot is not None and snapshot.records:
+            return snapshot
+        entry = self.raw.get_entry(
+            date_str,
+            ttl_minutes=self.ttl_minutes,
+            allow_expired=allow_expired,
+            read_only=True,
+        )
+        if entry is None:
+            return None
+        return RateCurveSnapshot(
+            reference_date=date_str,
+            records=entry.records,
+            source=entry.source or "GetList",
+            fetched_at=entry.cached_at or "",
+            ttl_minutes=None,
+        )
 
     def get(
         self: RateHistoryCacheReader,
@@ -147,7 +178,6 @@ class RateHistoryCacheReader:
     def _repo_entries(self: RateHistoryCacheReader) -> list[RateHistoryEntry]:
         if self.repository is None:
             return []
-        self._ensure_ready()
         try:
             return list(
                 self.repository.read_entries()  # type: ignore[attr-defined]
@@ -179,6 +209,17 @@ class RateHistoryCacheReader:
         if not entries:
             return None
         return max(entry.date for entry in entries)
+
+    def previous_cached_date(
+        self: RateHistoryCacheReader, reference_date: str
+    ) -> str | None:
+        """Return the newest cached date strictly before ``reference_date``."""
+        dates = [
+            entry.date
+            for entry in self.list_entries()
+            if entry.date < reference_date
+        ]
+        return max(dates) if dates else None
 
     def read_curve(
         self: RateHistoryCacheReader, date_str: str

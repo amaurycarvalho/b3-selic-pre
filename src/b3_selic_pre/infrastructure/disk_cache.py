@@ -39,13 +39,14 @@ class DiskCache:
     def _cache_path(self: DiskCache, date_str: str) -> Path:
         return self.cache_dir / f"{date_str}.json"
 
-    def get(
+    def _read_payload(
         self: DiskCache,
         date_str: str,
-        ttl_minutes: int | None = None,
-        read_only: bool = False,
-    ) -> list[RateRecord] | None:
-        """Return cached records for ``date_str`` or ``None`` when missing/expired."""
+        ttl_minutes: int | None,
+        *,
+        read_only: bool,
+        allow_expired: bool,
+    ) -> tuple[dict, list[RateRecord]] | None:
         path = self._cache_path(date_str)
         data = load_payload(path, read_only=read_only)
         if data is None:
@@ -54,16 +55,57 @@ class DiskCache:
             if not read_only:
                 path.unlink(missing_ok=True)
             return None
-        if self._is_expired(data, ttl_minutes):
+        if not allow_expired and self._is_expired(data, ttl_minutes):
             if not read_only:
                 path.unlink(missing_ok=True)
             return None
         try:
-            return parse_records(data)
+            return data, parse_records(data)
         except (KeyError, TypeError, ValueError):
             if not read_only:
                 path.unlink(missing_ok=True)
             return None
+
+    def get(
+        self: DiskCache,
+        date_str: str,
+        ttl_minutes: int | None = None,
+        read_only: bool = False,
+    ) -> list[RateRecord] | None:
+        """Return cached records for ``date_str`` or ``None`` when missing/expired."""
+        loaded = self._read_payload(
+            date_str,
+            ttl_minutes,
+            read_only=read_only,
+            allow_expired=False,
+        )
+        return None if loaded is None else loaded[1]
+
+    def get_entry(
+        self: DiskCache,
+        date_str: str,
+        ttl_minutes: int | None = None,
+        *,
+        allow_expired: bool = False,
+        read_only: bool = True,
+    ) -> CacheEntry | None:
+        """Return one cache entry with metadata, optionally ignoring TTL."""
+        loaded = self._read_payload(
+            date_str,
+            ttl_minutes,
+            read_only=read_only,
+            allow_expired=allow_expired,
+        )
+        if loaded is None:
+            return None
+        data, records = loaded
+        return CacheEntry(
+            date=date_str,
+            count=len(records),
+            cached_at=data.get("cached_at"),
+            source=data.get("source"),
+            records=records,
+        )
 
     def put(
         self: DiskCache,
@@ -120,6 +162,17 @@ class DiskCache:
         if not entries:
             return None
         return max(entry.date for entry in entries)
+
+    def previous_cached_date(
+        self: DiskCache, reference_date: str
+    ) -> str | None:
+        """Return the newest valid cache date strictly before ``reference_date``."""
+        dates = [
+            entry.date
+            for entry in self.list_entries()
+            if entry.date < reference_date
+        ]
+        return max(dates) if dates else None
 
     def _is_valid(self: DiskCache, cached_at: str, ttl_minutes: int | None) -> bool:
         if ttl_minutes is None or ttl_minutes <= 0:

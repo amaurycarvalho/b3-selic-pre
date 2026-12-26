@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/amaurycarvalho/b3-selic-pre/compare/v2.0.0...v2.1.0) (2026-12-26)
+
+
+### Features
+
+* **selic-pre:** cache-first loading and legacy cache housekeeping ([#24](https://github.com/amaurycarvalho/b3-selic-pre/issues/24)) ([ce31e0d](https://github.com/amaurycarvalho/b3-selic-pre/commit/ce31e0d3a58f325eb66a6c27bfc5641339e9ced5))
+
 ## [2.0.0](https://github.com/amaurycarvalho/b3-selic-pre/compare/v1.6.0...v2.0.0) (2026-12-22)
 
 

@@ -10,6 +10,14 @@ from pathlib import Path
 
 from b3_selic_pre.application.calendar.ports import YearHolidays
 from b3_selic_pre.infrastructure.action_lock import action_lock
+from b3_selic_pre.infrastructure.persistence.migration_audit import (
+    STATUS_ALREADY_PRESENT,
+    STATUS_CONFLICT,
+    STATUS_FAILED,
+    STATUS_IMPORTED,
+    STATUS_PRESERVED_INVALID,
+    record_audit,
+)
 from b3_selic_pre.infrastructure.persistence.raw_retention import (
     RawRetentionStore,
     ttl_days_for,
@@ -17,10 +25,23 @@ from b3_selic_pre.infrastructure.persistence.raw_retention import (
 
 logger = logging.getLogger(__name__)
 RAW_CACHE_DOMAIN = "calendar"
+DOMAIN = RAW_CACHE_DOMAIN
 
 
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _same_year(left: YearHolidays, right: YearHolidays) -> bool:
+    left_items = sorted(
+        (item.date, item.name, item.category)
+        for item in left.holidays
+    )
+    right_items = sorted(
+        (item.date, item.name, item.category)
+        for item in right.holidays
+    )
+    return left.year == right.year and left_items == right_items
 
 
 class HolidayLegacyMixin:
@@ -63,17 +84,90 @@ class HolidayLegacyMixin:
             RAW_CACHE_DOMAIN, str(year), digest, verified_at
         )
 
+    def _audit(
+        self: HolidayLegacyMixin,
+        year: int,
+        status: str,
+        reason: str,
+        digest: str | None = None,
+        rows: int | None = None,
+    ) -> None:
+        record_audit(
+            self,
+            DOMAIN,
+            str(year),
+            status,
+            reason=reason,
+            file_hash=digest,
+            row_count=rows,
+        )
+
+    def _import_existing(
+        self: HolidayLegacyMixin,
+        year: int,
+        data: YearHolidays,
+        digest: str,
+    ) -> bool:
+        stored = self.read(year)  # type: ignore[attr-defined]
+        if stored is not None and _same_year(stored, data):
+            self._record_verification(year, digest, _now_iso())
+            self._audit(
+                year,
+                STATUS_ALREADY_PRESENT,
+                "ano já persistido com o mesmo conteúdo",
+                digest,
+                len(data.holidays),
+            )
+            return False
+        self._audit(
+            year,
+            STATUS_CONFLICT,
+            "ano já persistido com conteúdo diferente; SQLite preservado",
+            digest,
+            len(data.holidays),
+        )
+        return False
+
     def import_legacy_year(self: HolidayLegacyMixin, year: int) -> bool:
         """Import a valid legacy year once without changing the JSON file."""
         loaded = self._load_legacy(year)
         if loaded is None:
+            self._audit(
+                year,
+                STATUS_PRESERVED_INVALID,
+                "arquivo legado inválido ou schema desconhecido",
+            )
             return False
         data, digest = loaded
         with action_lock(path=self.lock_path):
-            if self._storage_exists() and self.read(year) is not None:  # type: ignore[attr-defined]
-                return False
-            self._write_locked(data)  # type: ignore[attr-defined]
-            self._record_verification(year, digest, _now_iso())
+            if self._storage_exists():
+                existing = self.read(year)  # type: ignore[attr-defined]
+                if existing is not None:
+                    return self._import_existing(year, data, digest)
+            try:
+                self._write_locked(data)  # type: ignore[attr-defined]
+                persisted = self.read(year)  # type: ignore[attr-defined]
+                if persisted is None or not _same_year(persisted, data):
+                    raise RuntimeError(
+                        "Registros persistidos não correspondem ao legado."
+                    )
+                self._record_verification(year, digest, _now_iso())
+            except Exception:
+                self._audit(
+                    year,
+                    STATUS_FAILED,
+                    "falha de persistência; bruto preservado",
+                    digest,
+                    len(data.holidays),
+                )
+                raise
+            self._audit(
+                year,
+                STATUS_IMPORTED,
+                "ano importado do JSON legado verificado",
+                digest,
+                len(data.holidays),
+            )
         return True
 
     def import_legacy_years(self: HolidayLegacyMixin) -> list[int]:

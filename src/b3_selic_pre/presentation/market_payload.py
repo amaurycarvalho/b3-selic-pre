@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from datetime import date, timedelta
 from typing import Any
 
@@ -38,11 +39,22 @@ from b3_selic_pre.presentation.market_sources import (
     DOL_SOURCE,
     FOCUS_DOCUMENT,
     FOCUS_SOURCE,
-    GOLD_SOURCE,
     SGS_SOURCE,
     WINDOW_DAYS,
+    YAHOO_SOURCE,
     _as_dict,
 )
+
+KEY_SOURCES = (
+    SGS_SOURCE,
+    YAHOO_SOURCE,
+    FOCUS_SOURCE,
+    DOL_SOURCE,
+    B3_SOURCE,
+)
+
+
+logger = logging.getLogger(__name__)
 
 
 class PayloadMixin(MarketRepositoryMixin):
@@ -53,10 +65,31 @@ class PayloadMixin(MarketRepositoryMixin):
         start = end - timedelta(days=WINDOW_DAYS)
         return {"inicio": start.isoformat(), "fim": reference}
 
-    def _signatures(self: PayloadMixin) -> dict[str, str]:
+    def _repository_signatures(self: PayloadMixin) -> dict[str, str]:
+        repository = self._repository()
+        if repository is None or not hasattr(repository, "import_states"):
+            return {}
+        try:
+            states = repository.import_states()
+        except Exception as exc:
+            logger.warning(
+                "Falha ao ler estado de importação de mercado: %s", exc
+            )
+            return {}
+        signatures: dict[str, str] = {}
+        for state in states:
+            if state.source_key not in KEY_SOURCES:
+                continue
+            last = state.last_reference_date or ""
+            signatures[state.source_key] = (
+                f"{last}:{state.content_hash}"
+            )
+        return signatures
+
+    def _raw_signatures(self: PayloadMixin) -> dict[str, str]:
         raw = self._raw()
         signatures: dict[str, str] = {}
-        for source in (SGS_SOURCE, B3_SOURCE, GOLD_SOURCE, DOL_SOURCE):
+        for source in (SGS_SOURCE, B3_SOURCE, YAHOO_SOURCE, DOL_SOURCE):
             last = raw.last_date(source)
             if last is None:
                 continue
@@ -69,14 +102,29 @@ class PayloadMixin(MarketRepositoryMixin):
             ).hexdigest()
         return signatures
 
+    def _signatures(self: PayloadMixin) -> dict[str, str]:
+        repository_signatures = self._repository_signatures()
+        if repository_signatures:
+            return repository_signatures
+        return self._raw_signatures()
+
     def _key(self: PayloadMixin) -> str:
         return key_from_config(self._signatures(), self.config)
 
     def _latest(self: PayloadMixin) -> str | None:
+        repository = self._repository()
+        if repository is not None:
+            dates = [
+                self._repo_latest_date(repository, series)
+                for series in ("usd_brl", "xau_usd", "dol_front")
+            ]
+            valid = [value for value in dates if value]
+            if valid:
+                return max(valid)
         raw = self._raw()
         dates = [
             raw.last_date(source)
-            for source in (SGS_SOURCE, B3_SOURCE, GOLD_SOURCE, DOL_SOURCE)
+            for source in (SGS_SOURCE, B3_SOURCE, YAHOO_SOURCE, DOL_SOURCE)
         ]
         valid = [value for value in dates if value]
         return max(valid) if valid else None
@@ -209,6 +257,25 @@ class PayloadMixin(MarketRepositoryMixin):
         """Read only the precomputed artifact without computing anything."""
         return self._precompute().read_artifact(self._key())
 
+    def _persist_derived(
+        self: PayloadMixin,
+        payload: dict[str, Any],
+        reference: str,
+    ) -> None:
+        key = self._key()
+        latest = self._latest() or reference
+        try:
+            self._precompute().update_if_changed(  # type: ignore[attr-defined]
+                key,
+                self._signatures(),
+                latest,
+                lambda: payload,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Falha ao persistir cache derivado de mercado: %s", exc
+            )
+
     def load_cache_only(self: PayloadMixin) -> dict[str, Any]:
         """Load the precomputed artifact or build the payload from cache only."""
         artifact = self.load_precomputed_only()
@@ -216,4 +283,7 @@ class PayloadMixin(MarketRepositoryMixin):
             return artifact
         reference = self._reference()
         payload = self._build_payload(reference=reference)
-        return payload or self._empty_payload(reference)
+        if payload is not None:
+            self._persist_derived(payload, reference)
+            return payload
+        return self._empty_payload(reference)

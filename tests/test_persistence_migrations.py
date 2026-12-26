@@ -116,7 +116,7 @@ def test_unknown_newer_database_version_is_rejected(tmp_path):
 
 def test_default_migrations_create_holiday_schema(tmp_path):
     database = Database(tmp_path / "db.sqlite")
-    assert database.initialize() == 4
+    assert database.initialize() == 5
     with database.connection() as connection:
         tables = {
             row[0]
@@ -143,7 +143,13 @@ def test_default_migrations_create_holiday_schema(tmp_path):
         row = connection.execute(
             "SELECT date, year, name, category FROM holidays"
         ).fetchone()
-    assert {"holiday_years", "holidays", "raw_cache_state"} <= tables
+    assert {
+        "holiday_years",
+        "holidays",
+        "raw_cache_state",
+        "cache_migration_audit",
+        "derived_payload_cache",
+    } <= tables
     assert "idx_holidays_year" in indexes
     assert tuple(row) == (
         "2026-12-24",
@@ -191,3 +197,87 @@ def test_concurrent_initializers_are_idempotent(tmp_path):
     assert _version(database) == 2
     with database.connection() as connection:
         assert connection.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 1
+
+
+def test_migration_5_preserves_rows_and_allows_legacy_source(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.migrations import (
+        DEFAULT_MIGRATIONS,
+    )
+
+    database = Database(tmp_path / "db.sqlite")
+    apply_migrations(database, DEFAULT_MIGRATIONS[:4])
+    with database.connection() as connection:
+        connection.execute(
+            "INSERT INTO b3_selic_rates ("
+            "reference_date, day_252, day_360, rate_scaled, rate_original, "
+            "source, fetched_at, ttl_minutes"
+            ") VALUES ('2026-10-30', 1, 3, 1365, '13,65', 'GetList', "
+            "'2026-10-30T12:00:00+00:00', 360)"
+        )
+
+    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 5
+    with database.connection() as connection:
+        rows = connection.execute(
+            "SELECT reference_date, day_252, day_360, rate_scaled, "
+            "rate_original, source, fetched_at, ttl_minutes "
+            "FROM b3_selic_rates"
+        ).fetchall()
+        connection.execute(
+            "INSERT INTO b3_selic_rates ("
+            "reference_date, day_252, day_360, rate_scaled, rate_original, "
+            "source, fetched_at, ttl_minutes"
+            ") VALUES ('2026-10-29', 1, 3, 1365, '13,65', 'LegacyCache', "
+            "'2026-10-29T12:00:00+00:00', NULL)"
+        )
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+    assert rows == [
+        (
+            "2026-10-30",
+            1,
+            3,
+            1365,
+            "13,65",
+            "GetList",
+            "2026-10-30T12:00:00+00:00",
+            360,
+        )
+    ]
+    assert {"cache_migration_audit", "derived_payload_cache"} <= tables
+
+
+def test_migration_5_rollback_preserves_previous_version_and_rows(tmp_path):
+    from b3_selic_pre.infrastructure.persistence.migrations import (
+        DEFAULT_MIGRATIONS,
+    )
+
+    database = Database(tmp_path / "db.sqlite")
+    apply_migrations(database, DEFAULT_MIGRATIONS[:4])
+    with database.connection() as connection:
+        connection.execute(
+            "INSERT INTO b3_selic_rates ("
+            "reference_date, day_252, day_360, rate_scaled, rate_original, "
+            "source, fetched_at, ttl_minutes"
+            ") VALUES ('2026-10-30', 1, 3, 1365, '13,65', 'GetList', "
+            "'2026-10-30T12:00:00+00:00', NULL)"
+        )
+    broken = (
+        *DEFAULT_MIGRATIONS[:4],
+        Migration(5, ("CREATE TABLE partial (id INTEGER)", "BAD SQL")),
+    )
+    with pytest.raises(PersistenceMigrationError):
+        apply_migrations(database, broken)
+    assert _version(database) == 4
+    with database.connection() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) FROM b3_selic_rates"
+        ).fetchone()
+        table = connection.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'partial'"
+        ).fetchone()
+    assert row[0] == 1
+    assert table is None

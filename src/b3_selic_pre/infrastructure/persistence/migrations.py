@@ -174,6 +174,64 @@ _HOLIDAY_SCHEMA_STATEMENTS: tuple[str, ...] = (
      "PRIMARY KEY (domain, key))"),
 )
 
+_RATES_V5_STATEMENTS: tuple[str, ...] = (
+    (
+        "CREATE TABLE b3_selic_rates_v5 ("
+        "reference_date TEXT NOT NULL, "
+        "day_252 INTEGER NOT NULL CHECK (day_252 >= 0), "
+        "day_360 INTEGER NOT NULL CHECK (day_360 >= 0), "
+        "rate_scaled INTEGER NOT NULL, "
+        "rate_original TEXT NOT NULL, "
+        "source TEXT NOT NULL CHECK (source IN "
+        "('GetList', 'GetDownloadFile', 'LegacyCache')), "
+        "fetched_at TEXT NOT NULL, "
+        "ttl_minutes INTEGER CHECK (ttl_minutes IS NULL OR ttl_minutes > 0), "
+        "PRIMARY KEY (reference_date, day_252, day_360))"
+    ),
+    (
+        "INSERT INTO b3_selic_rates_v5 ("
+        "reference_date, day_252, day_360, rate_scaled, rate_original, "
+        "source, fetched_at, ttl_minutes"
+        ") SELECT reference_date, day_252, day_360, rate_scaled, "
+        "rate_original, source, fetched_at, ttl_minutes "
+        "FROM b3_selic_rates"
+    ),
+    "DROP TABLE b3_selic_rates",
+    "ALTER TABLE b3_selic_rates_v5 RENAME TO b3_selic_rates",
+)
+
+_MIGRATION_AUDIT_AND_DERIVED_STATEMENTS: tuple[str, ...] = (
+    (
+        "CREATE TABLE cache_migration_audit ("
+        "domain TEXT NOT NULL, "
+        "key TEXT NOT NULL, "
+        "status TEXT NOT NULL CHECK (status IN "
+        "('imported', 'already_present', 'conflict', "
+        "'preserved_invalid', 'failed')), "
+        "reason TEXT NOT NULL DEFAULT '', "
+        "file_hash TEXT, "
+        "row_count INTEGER, "
+        "recorded_at TEXT NOT NULL, "
+        "PRIMARY KEY (domain, key))"
+    ),
+    (
+        "CREATE TABLE derived_payload_cache ("
+        "cache_kind TEXT NOT NULL, "
+        "cache_key TEXT NOT NULL, "
+        "schema_version INTEGER NOT NULL, "
+        "sources_json TEXT NOT NULL DEFAULT '{}', "
+        "latest_data_date TEXT, "
+        "generated_at TEXT NOT NULL, "
+        "payload_json TEXT NOT NULL, "
+        "checksum_sha256 TEXT NOT NULL, "
+        "PRIMARY KEY (cache_kind, cache_key))"
+    ),
+    (
+        "CREATE INDEX idx_derived_payload_latest "
+        "ON derived_payload_cache (cache_kind, latest_data_date)"
+    ),
+)
+
 DEFAULT_MIGRATIONS: tuple[Migration, ...] = (
     Migration(
         1,
@@ -194,6 +252,13 @@ DEFAULT_MIGRATIONS: tuple[Migration, ...] = (
         4,
         _HOLIDAY_SCHEMA_STATEMENTS,
         description="Schema de feriados e estado do cache bruto",
+    ),
+    Migration(
+        5,
+        (*_RATES_V5_STATEMENTS, *_MIGRATION_AUDIT_AND_DERIVED_STATEMENTS),
+        description=(
+            "Auditoria de migração, cache derivado e origem LegacyCache"
+        ),
     ),
 )
 

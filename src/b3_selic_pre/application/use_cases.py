@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from b3_selic_pre.application.formatting import (
     format_cli_rows,
@@ -47,29 +47,47 @@ def validate_reference_date(reference_date: str) -> str:
     return parsed.isoformat()
 
 
+def _as_date(value: str) -> date:
+    return datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=UTC).date()
+
+
+def validate_date_not_future(
+    reference_date: str,
+    today: str | None = None,
+) -> str:
+    """Valida formato e rejeita data futura, sem aplicar janela de download."""
+    normalized = validate_reference_date(reference_date)
+    current = validate_reference_date(today or default_reference_date())
+    if _as_date(normalized) > _as_date(current):
+        raise FutureQueryDateError("Data futura. Informe uma data até hoje.")
+    return normalized
+
+
+def validate_download_window(
+    reference_date: str,
+    today: str | None = None,
+    max_age_days: int = 30,
+) -> str:
+    """Valida a janela máxima de download de datas passadas."""
+    normalized = validate_reference_date(reference_date)
+    current = validate_reference_date(today or default_reference_date())
+    cutoff = _as_date(current) - timedelta(days=max_age_days)
+    if _as_date(normalized) < cutoff:
+        raise OldQueryDateError(
+            "Data muito antiga. O histórico disponível cobre apenas os "
+            "últimos 30 dias. Informe uma data mais recente."
+        )
+    return normalized
+
+
 def validate_query_date(
     reference_date: str,
     today: str | None = None,
     max_age_days: int = 30,
 ) -> str:
     """Valida formato, data futura e janela máxima de histórico da consulta."""
-    normalized = validate_reference_date(reference_date)
-    current = validate_reference_date(today or default_reference_date())
-    parsed = datetime.strptime(normalized, "%Y-%m-%d").replace(
-        tzinfo=UTC
-    ).date()
-    current_date = datetime.strptime(current, "%Y-%m-%d").replace(
-        tzinfo=UTC
-    ).date()
-    if parsed > current_date:
-        raise FutureQueryDateError("Data futura. Informe uma data até hoje.")
-    cutoff = current_date - timedelta(days=max_age_days)
-    if parsed < cutoff:
-        raise OldQueryDateError(
-            "Data muito antiga. O histórico disponível cobre apenas os "
-            "últimos 30 dias. Informe uma data mais recente."
-        )
-    return normalized
+    normalized = validate_date_not_future(reference_date, today)
+    return validate_download_window(normalized, today, max_age_days)
 
 
 def nearest_business_day(date_str: str) -> str:

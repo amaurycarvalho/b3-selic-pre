@@ -7,6 +7,8 @@ import json
 import threading
 from pathlib import Path
 
+import pytest
+
 from b3_selic_pre.domain.models import RateRecord
 from b3_selic_pre.infrastructure.disk_cache import DiskCache
 from b3_selic_pre.infrastructure.persistence.database import Database
@@ -78,13 +80,14 @@ def test_importer_imports_valid_and_preserves_metadata_and_files(tmp_path):
     assert _snapshot(cache_dir) == before
 
 
-def test_importer_ignores_legacy_incomplete_and_malformed_entries(tmp_path):
+@pytest.mark.legacy_migration
+def test_importer_migrates_valid_legacy_and_ignores_invalid_entries(tmp_path):
     cache_dir = tmp_path / "rates"
     repo = SqliteRateRepository(Database(tmp_path / "db.sqlite"))
     disk = DiskCache(cache_dir)
     disk.put("2026-10-30", _records(), source="GetList")
     valid_before = (cache_dir / "2026-10-30.json").read_bytes()
-    _write_raw(cache_dir, "2026-10-29", {"cached_at": "2026-10-29T12:00:00+00:00", "records": [{"day252": 1, "day360": 1, "rate": "13,65"}]})
+    _write_raw(cache_dir, "2026-10-29", {"cached_at": "2026-10-29T12:00:00+00:00", "ttl_minutes": None, "records": [{"day252": 1, "day360": 1, "rate": "13,65"}]})
     _write_raw(cache_dir, "2026-10-28", _payload(complete=False))
     _write_raw(cache_dir, "2026-10-27", _payload(expected_count=2))
     _write_raw(cache_dir, "2026-10-26", _payload(source="Other"))
@@ -94,8 +97,14 @@ def test_importer_ignores_legacy_incomplete_and_malformed_entries(tmp_path):
     (cache_dir / "2026-10-22.json").write_text("not json", encoding="utf-8")
     before = _snapshot(cache_dir)
     importer = RateHistoryImporter(repo, cache_dir)
-    assert importer.import_all() == {"2026-10-30": True}
-    assert repo.read_dates() == ["2026-10-30"]
+    assert importer.import_all() == {
+        "2026-10-29": True,
+        "2026-10-30": True,
+    }
+    assert repo.read_dates() == ["2026-10-29", "2026-10-30"]
+    legacy = repo.read_curve("2026-10-29")
+    assert legacy is not None
+    assert legacy.source == "LegacyCache"
     assert _snapshot(cache_dir) == before
     assert (cache_dir / "2026-10-30.json").read_bytes() == valid_before
 

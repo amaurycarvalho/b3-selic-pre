@@ -151,24 +151,29 @@ The system SHALL write a cache entry only when the fetched result is non-empty a
 
 ### Requirement: Empty or incomplete cache entries are treated as misses
 
-The system SHALL treat an existing cache entry as a miss when its record list is empty or when its completeness metadata marks it as incomplete. A miss SHALL delete the invalid entry and fetch the date again. Cache entries written before this change, which have no completeness metadata, SHALL be invalidated and re-fetched once so that previously truncated curves are not served indefinitely.
+The system SHALL treat current-schema empty or incomplete cache entries as misses and replace or delete only invalid current-schema entries when fetching again. Legacy entries without completeness metadata SHALL NOT be served as current hits and SHALL NOT be deleted by normal reads; they SHALL remain for legacy migration and auditing.
 
 #### Scenario: Empty cached record list is a miss
+
 - **WHEN** the cache contains an entry whose record list is empty
 - **THEN** the system deletes that entry and fetches the date again
 
 #### Scenario: Incomplete cached entry is a miss
+
 - **WHEN** the cache contains an entry marked as incomplete
 - **THEN** the system deletes that entry and fetches the date again
 
 #### Scenario: Legacy cache entry is invalidated
+
 - **WHEN** the cache contains an entry without completeness metadata
-- **THEN** the system treats it as a miss, deletes it and fetches the date again
+- **THEN** the system treats it as a miss for current-schema cache use
+- **THEN** the entry is NOT deleted by the read or normal fetch path
+- **THEN** the entry remains available for legacy migration and auditing
 
 #### Scenario: Force refresh does not persist an empty result
+
 - **WHEN** the caller requests a forced refresh and the fresh result is empty or partial
 - **THEN** the previous valid cache entry is not overwritten with the empty or partial result
-
 ### Requirement: Current-date results are cached
 
 The system SHALL cache a successful, non-empty result for the current date using the configured TTL. Subsequent requests for the current date within the TTL SHALL be served from the cache without contacting the B3 source. When the current-date cache entry is older than the TTL, the system SHALL discard it and fetch the date again.
@@ -228,36 +233,47 @@ A escrita atômica SHALL preservar a validação de completude e a política de 
 
 ### Requirement: Histórico de taxas persistido em SQLite
 
-O sistema SHALL usar o repositório SQLite como armazenamento histórico
-estruturado das taxas SELIC Pré, importando as entradas válidas e completas do
-cache bruto em `rates/*.json` sem modificar os arquivos. O cache bruto SHALL
-permanecer como auditoria e fallback enquanto dentro do TTL de graça pós-
-migração; após expirar, o histórico SHALL permanecer no SQLite. Entradas legadas
-ou incompletas SHALL continuar tratadas como miss, sem serem importadas nem
-apagadas.
+O sistema SHALL usar o repositório SQLite como armazenamento histórico das
+taxas SELIC Pré, importando entradas v2 válidas e entradas legadas elegíveis
+pelo adaptador de migração sem modificar os arquivos. O cache bruto permanece
+como auditoria/fallback; entradas legadas inválidas continuam miss e
+preservadas, e o histórico permanece no SQLite após a expiração do bruto.
 
 #### Scenario: Entrada válida é importada para o histórico
+
 - **WHEN** existe uma entrada de cache completa e válida para uma data e ela ainda não está no repositório
 - **THEN** a curva SHALL ser importada para o repositório com origem e horário de extração do cache
 - **THEN** o arquivo JSON SHALL permanecer no cache bruto
 
 #### Scenario: Entrada legada continua miss
-- **WHEN** um arquivo de cache não possui metadados de completude ou usa esquema legado
-- **THEN** ele SHALL ser tratado como miss no cache bruto e não SHALL ser importado para o repositório
+
+- **WHEN** um arquivo de cache legado não satisfaz a validação estrutural
+- **THEN** ele SHALL ser tratado como miss
+- **THEN** ele NÃO SHALL ser importado
+- **THEN** o arquivo SHALL permanecer inalterado no cache
+
+#### Scenario: Entrada legada válida é importada e preservada
+
+- **WHEN** existe uma entrada legada estruturalmente válida para uma data ausente do repositório
+- **THEN** a curva SHALL ser importada pelo adaptador de migração com origem legada explícita
+- **THEN** o arquivo legado SHALL permanecer inalterado no cache bruto
+- **THEN** a importação SHALL aparecer no relatório de auditoria
 
 #### Scenario: Histórico sobrevive ao housekeeping
+
 - **WHEN** o housekeeping remove um arquivo antigo de `rates/`
 - **THEN** a curva correspondente SHALL permanecer consultável no repositório
 
 #### Scenario: Histórico sobrevive à expiração do TTL
+
 - **WHEN** o arquivo bruto verificado é removido após o TTL de graça
 - **THEN** a curva correspondente continua no repositório
 - **THEN** a leitura da data não acessa a rede
 
 #### Scenario: Cache bruto permanece fora do banco
+
 - **WHEN** os dados são importados ou atualizados
 - **THEN** os arquivos brutos SHALL permanecer no diretório de cache, fora do SQLite, enquanto retidos
-
 ### Requirement: TTL e refresh forçado com leitura repository-first
 O sistema SHALL preservar a política de TTL do cache: somente a data corrente
 expira conforme o TTL configurado e datas passadas são válidas
@@ -318,3 +334,83 @@ rede em modo somente cache.
 - **WHEN** o modo somente cache consulta uma data ausente do repositório e sem arquivo bruto
 - **THEN** a leitura informa ausência de dados
 - **THEN** nenhuma requisição de rede é feita
+
+### Requirement: Leitura cache-first para exibição de data passada
+
+Para uma data passada, o sistema SHALL permitir a leitura local da curva válida
+em cache antes de qualquer tentativa de download, independentemente da idade da
+entrada e da janela de 30 dias usada para download. Um acerto de cache SHALL ser
+servido sem acesso à rede e sem modificar, remover ou criar arquivos de cache.
+
+#### Scenario: Data passada com cache antigo é servida sem rede
+
+- **WHEN** uma data anterior a hoje possui curva válida em cache há mais de 30 dias
+- **THEN** a leitura cache-first SHALL retornar a curva do cache
+- **THEN** nenhuma requisição SHALL ser feita à rede
+
+#### Scenario: Data passada sem cache não é fabricada
+
+- **WHEN** uma data anterior a hoje não possui curva válida em cache
+- **THEN** a leitura cache-first SHALL informar ausência de dados
+- **THEN** arquivos de cache NÃO SHALL ser criados ou alterados
+
+### Requirement: Leitura de cache expirado para fallback
+
+O sistema SHALL oferecer uma leitura de fallback da data corrente que ignore o
+TTL, em modo somente leitura, retornando a curva válida mesmo expirada sem
+remover, renomear, alterar ou criar arquivos. Essa leitura SHALL consultar o
+repositório local e o cache bruto sem acessar a rede e SHALL continuar tratando
+entradas ausentes, corrompidas ou incompletas como miss.
+
+#### Scenario: Cache expirado de hoje é retornado
+
+- **WHEN** a data corrente possui curva válida em cache, mas fora do TTL
+- **THEN** a leitura de fallback SHALL retornar os registros da curva
+- **THEN** o cache bruto SHALL permanecer inalterado no disco
+
+#### Scenario: Fallback para o cache bruto
+
+- **WHEN** o repositório local não retorna a curva expirada de hoje e existe cache bruto válido para essa data
+- **THEN** a leitura de fallback SHALL retornar a curva do cache bruto
+- **THEN** nenhuma requisição SHALL ser feita à rede
+
+#### Scenario: Entrada ausente ou incompleta é miss sem mutação
+
+- **WHEN** a leitura de fallback consulta uma data sem entrada, com entrada corrompida ou incompleta
+- **THEN** a leitura SHALL devolver miss
+- **THEN** nenhum arquivo de cache SHALL ser removido, alterado ou criado
+
+#### Scenario: Leitura de fallback não acessa a rede
+
+- **WHEN** a leitura de fallback é solicitada para uma data sem cache válido
+- **THEN** nenhuma requisição SHALL ser feita à fonte externa
+
+### Requirement: Consulta da data em cache mais recente anterior
+
+O sistema SHALL consultar, em modo somente leitura, a maior data válida em cache
+estritamente anterior a uma data de referência, considerando o repositório local
+e o cache bruto e ignorando o TTL. A consulta NÃO SHALL criar, alterar ou remover
+arquivos nem acessar a rede; sem data anterior, SHALL informar ausência.
+
+#### Scenario: Retorna a data mais recente anterior
+
+- **WHEN** existem datas válidas em cache antes e depois da data de referência
+- **THEN** a consulta SHALL retornar a maior data estritamente anterior à referência
+- **THEN** datas posteriores ou iguais à referência NÃO SHALL ser retornadas
+
+#### Scenario: Cache antigo é considerado
+
+- **WHEN** a única data válida em cache anterior à referência tem mais de 30 dias
+- **THEN** a consulta SHALL retornar essa data
+- **THEN** o limite de 30 dias NÃO SHALL ser aplicado à consulta
+
+#### Scenario: Sem data anterior
+
+- **WHEN** não há data válida em cache estritamente anterior à referência, embora existam datas posteriores
+- **THEN** a consulta SHALL informar ausência de data anterior
+
+#### Scenario: Consulta não modifica o cache nem acessa a rede
+
+- **WHEN** a consulta de data anterior é executada
+- **THEN** nenhum arquivo de cache SHALL ser criado, alterado ou removido
+- **THEN** nenhuma requisição SHALL ser feita à fonte externa

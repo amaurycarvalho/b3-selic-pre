@@ -17,8 +17,6 @@ from b3_selic_pre.application.calendar.ports import (
     YearHolidays,
 )
 from b3_selic_pre.domain.calendar import Holiday
-from b3_selic_pre.infrastructure.calendar.cache import HolidayCache
-from b3_selic_pre.infrastructure.calendar.housekeeping import run_housekeeping
 from b3_selic_pre.infrastructure.calendar.source import (
     AnbimaHolidaySource,
     normalize_text,
@@ -331,6 +329,7 @@ def _legacy_payload(year, holidays):
     }
 
 
+@pytest.mark.legacy_migration
 def test_legacy_import_valid_year_and_b3_category(tmp_path):
     target = _legacy_file(
         tmp_path,
@@ -355,6 +354,7 @@ def test_legacy_import_valid_year_and_b3_category(tmp_path):
     assert target.read_bytes() == original
 
 
+@pytest.mark.legacy_migration
 def test_legacy_import_ignores_invalid_and_unknown_schema(tmp_path):
     invalid = tmp_path / "holidays" / "2024.json"
     invalid.parent.mkdir(parents=True)
@@ -372,6 +372,7 @@ def test_legacy_import_ignores_invalid_and_unknown_schema(tmp_path):
     assert repo.read(2023) is None
 
 
+@pytest.mark.legacy_migration
 def test_legacy_import_does_not_overwrite_existing_year(tmp_path):
     repo = _repo(tmp_path)
     repo.write(_year(2025, [date(2025, 1, 1)]))
@@ -420,6 +421,7 @@ def _backdate_calendar_state(tmp_path, year, days=31):
     return store
 
 
+@pytest.mark.legacy_migration
 def test_legacy_raw_removed_only_after_verified_ttl_and_under_housekeeping(
     tmp_path,
 ):
@@ -446,6 +448,7 @@ def test_legacy_raw_removed_only_after_verified_ttl_and_under_housekeeping(
     assert [item.date for item in data.holidays] == [date(2025, 12, 25)]
 
 
+@pytest.mark.legacy_migration
 def test_legacy_raw_within_ttl_is_preserved(tmp_path):
     target = _legacy_file(
         tmp_path,
@@ -461,6 +464,7 @@ def test_legacy_raw_within_ttl_is_preserved(tmp_path):
     assert target.exists()
 
 
+@pytest.mark.legacy_migration
 def test_legacy_raw_unverified_or_corrupt_is_preserved(tmp_path):
     valid = _legacy_file(
         tmp_path,
@@ -492,6 +496,7 @@ def test_legacy_raw_unverified_or_corrupt_is_preserved(tmp_path):
     assert corrupt.exists()
 
 
+@pytest.mark.legacy_migration
 def test_legacy_raw_modified_after_verification_is_preserved(tmp_path):
     target = _legacy_file(
         tmp_path,

@@ -70,8 +70,8 @@ def _focus(
 
 def test_migration_2_is_additive_idempotent_and_creates_market_schema(tmp_path):
     database = _db(tmp_path)
-    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 4
-    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 4
+    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 5
+    assert apply_migrations(database, DEFAULT_MIGRATIONS) == 5
     with database.connection() as connection:
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         tables = {
@@ -106,7 +106,7 @@ def test_migration_2_is_additive_idempotent_and_creates_market_schema(tmp_path):
         "focus_expectations",
         "market_import_state",
     } <= tables
-    assert version == 4
+    assert version == 5
 
 
 def test_catalog_is_upserted_and_sources_are_validated(tmp_path):

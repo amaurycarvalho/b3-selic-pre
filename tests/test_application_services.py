@@ -23,6 +23,8 @@ from b3_selic_pre.application.use_cases import (
     nearest_business_day,
     rate_statistics,
     resolve_reference_date,
+    validate_date_not_future,
+    validate_download_window,
     validate_query_date,
 )
 from b3_selic_pre.domain.models import RateRecord
@@ -53,6 +55,28 @@ class TestQueryDateValidation:
 
     def test_accepts_boundary_of_window(self):
         assert validate_query_date("2026-05-18", today="2026-06-17") == "2026-05-18"
+
+    def test_date_not_future_accepts_old_date_without_window(self):
+        assert (
+            validate_date_not_future("2020-01-02", today="2026-06-17")
+            == "2020-01-02"
+        )
+
+    def test_date_not_future_rejects_invalid_and_future_dates(self):
+        with pytest.raises(ValueError, match="YYYY-MM-DD"):
+            validate_date_not_future("10/06/2026", today="2026-06-17")
+        with pytest.raises(FutureQueryDateError, match="Data futura"):
+            validate_date_not_future("2026-06-18", today="2026-06-17")
+
+    def test_download_window_checks_boundary_and_rejects_old_dates(self):
+        assert (
+            validate_download_window("2026-05-18", today="2026-06-17")
+            == "2026-05-18"
+        )
+        with pytest.raises(OldQueryDateError, match="Data muito antiga"):
+            validate_download_window("2026-05-17", today="2026-06-17")
+        with pytest.raises(OldQueryDateError, match="Data muito antiga"):
+            validate_download_window("2020-01-02", today="2026-06-17")
 
 
 class TestCalendarHelpers:

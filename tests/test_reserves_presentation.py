@@ -356,3 +356,26 @@ def test_reserves_sub_tab_applies_shared_loading_feedback_decisions():
     assert "draw_idle" in source
     assert "progress_host" in source
     assert "width=1" in source
+
+
+def test_refresh_after_raw_expiry_uses_repository_start(tmp_path):
+    points = _series(days=40, start="2026-09-21")
+    controller, services, source = _controller(
+        tmp_path, points=points, now=_Clock("2026-10-31T12:00:00+00:00")
+    )
+    first = controller.refresh(force=True)
+    assert first["latest_data_date"] == "2026-10-30"
+    import shutil
+
+    shutil.rmtree(tmp_path / "raw")
+    new_point = _quote("2026-10-31", 999999.0)
+    source.points = [new_point]
+    source.calls.clear()
+
+    second = controller.refresh(force=False)
+
+    assert source.calls
+    assert source.calls[0][0] < "2026-10-30"
+    assert source.calls[0][0] >= "2026-10-01"
+    assert second["serie"]["itens"][-1]["valor"] == 999999.0
+    assert services.raw.read_snapshot(RESERVES_SOURCE) is not None

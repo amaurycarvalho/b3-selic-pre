@@ -456,6 +456,155 @@ def test_housekeeping_integration_failure_preserves_expired_raw(tmp_path):
     assert (cache_dir / "2026-06-10.json").exists()
 
 
+def _file_snapshot(root):
+    return {
+        path.relative_to(root): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_local_snapshot_reads_repository_first_and_raw_fallback_read_only(tmp_path):
+    services, repo, cache_dir = _make(tmp_path)
+    repo.replace_curve(
+        "2020-01-02",
+        _records("10,00"),
+        source="GetDownloadFile",
+        fetched_at=FETCHED,
+    )
+    DiskCache(cache_dir).put(
+        "2026-06-10", _records("14,00"), source="GetDownloadFile"
+    )
+    before = _file_snapshot(tmp_path)
+    with mock.patch(
+        "b3_selic_pre.infrastructure.cached_client.b3_client"
+    ) as mock_b3:
+        repo_snapshot = services.client.local_curve_snapshot("2020-01-02")
+        raw_snapshot = services.client.local_curve_snapshot("2026-06-10")
+        missing = services.client.local_curve_snapshot("2026-06-11")
+        assert services.client.cached_rate_dates() == [
+            "2020-01-02",
+            "2026-06-10",
+        ]
+        mock_b3.fetch_rates_for_date.assert_not_called()
+    assert repo_snapshot is not None
+    assert repo_snapshot.records == _records("10,00")
+    assert repo_snapshot.source == "GetDownloadFile"
+    assert repo_snapshot.fetched_at == FETCHED
+    assert raw_snapshot is not None
+    assert raw_snapshot.records == _records("14,00")
+    assert raw_snapshot.source == "GetDownloadFile"
+    assert raw_snapshot.fetched_at
+    assert missing is None
+    assert _file_snapshot(tmp_path) == before
+
+
+def test_local_snapshot_allow_expired_returns_stale_today_without_mutation(
+    tmp_path,
+):
+    cache_dir = tmp_path / "rates"
+    today = datetime.now(UTC).date().isoformat()
+    old = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+    path = DiskCache(cache_dir)._cache_path(today)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    import json
+
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "cached_at": old,
+                "ttl_minutes": 30,
+                "complete": True,
+                "expected_count": 1,
+                "source": "GetList",
+                "records": [
+                    {"day252": 1, "day360": 3, "rate": "13,65"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    client = CachedB3Client(cache_dir=str(cache_dir))
+    before = _file_snapshot(tmp_path)
+    assert client.local_curve_snapshot(today) is None
+    snapshot = client.local_curve_snapshot(today, allow_expired=True)
+    assert snapshot is not None
+    assert snapshot.records == _records("13,65")
+    assert snapshot.source == "GetList"
+    assert snapshot.fetched_at == old
+    assert _file_snapshot(tmp_path) == before
+
+
+def test_previous_cached_date_ignores_ttl_window_and_later_dates(tmp_path):
+    services, repo, cache_dir = _make(tmp_path)
+    repo.replace_curve(
+        "2020-01-02",
+        _records("10,00"),
+        source="GetDownloadFile",
+        fetched_at=FETCHED,
+    )
+    DiskCache(cache_dir).put(
+        "2026-06-10", _records("14,00"), source="GetDownloadFile"
+    )
+    DiskCache(cache_dir).put(
+        "2026-06-17", _records("14,10"), source="GetDownloadFile"
+    )
+    before = _file_snapshot(tmp_path)
+    with mock.patch(
+        "b3_selic_pre.infrastructure.cached_client.b3_client"
+    ) as mock_b3:
+        client = services.client
+        assert client.previous_cached_date("2026-06-17") == "2026-06-10"
+        assert client.previous_cached_date("2026-06-10") == "2020-01-02"
+        assert client.previous_cached_date("2020-01-02") is None
+        mock_b3.fetch_rates_for_date.assert_not_called()
+    assert _file_snapshot(tmp_path) == before
+
+
+def test_readonly_listing_does_not_trigger_lazy_import_or_lock(tmp_path):
+    cache_dir = tmp_path / "rates"
+    DiskCache(cache_dir).put(
+        "2026-06-10", _records("14,00"), source="GetDownloadFile"
+    )
+    database = Database(tmp_path / "db.sqlite")
+    services = build_rates_services(
+        cache_dir,
+        database=database,
+        lock_path=tmp_path / "rates.lock",
+    )
+    before = _file_snapshot(tmp_path)
+    assert services.client.cached_rate_dates() == ["2026-06-10"]
+    assert services.client.previous_cached_date("2026-06-11") == "2026-06-10"
+    assert services.client.read_cached_rates() == {
+        "2026-06-10": _records("14,00")
+    }
+    assert _file_snapshot(tmp_path) == before
+    assert not database.path.exists()
+    assert not (tmp_path / "rates.lock").exists()
+
+
+def test_readonly_fallback_handles_corrupt_and_incomplete_without_mutation(
+    tmp_path,
+):
+    cache_dir = tmp_path / "rates"
+    cache_dir.mkdir()
+    corrupt = cache_dir / "2026-06-16.json"
+    corrupt.write_text("not json", encoding="utf-8")
+    incomplete = cache_dir / "2026-06-15.json"
+    incomplete.write_text(
+        '{"schema_version": 2, "complete": false}',
+        encoding="utf-8",
+    )
+    client = CachedB3Client(cache_dir=str(cache_dir))
+    before = _file_snapshot(tmp_path)
+    assert client.local_curve_snapshot("2026-06-16") is None
+    assert client.local_curve_snapshot("2026-06-15") is None
+    assert client.cached_rate_dates() == []
+    assert client.previous_cached_date("2026-06-17") is None
+    assert _file_snapshot(tmp_path) == before
+
+
 def _sha256(path):
     import hashlib
 

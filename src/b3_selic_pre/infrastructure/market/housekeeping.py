@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-import shutil
 from datetime import date, datetime
 from pathlib import Path
 
@@ -21,7 +19,6 @@ from b3_selic_pre.infrastructure.persistence.raw_retention import (
 
 RETENTION_YEARS = 3
 
-logger = logging.getLogger(__name__)
 
 
 def domain_for_market_source(source: str) -> str:
@@ -96,43 +93,11 @@ def expired(
     return parsed < limit
 
 
-def _remove(path: Path) -> bool:
-    try:
-        if path.is_dir():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
-        return True
-    except OSError:
-        logger.warning("Não foi possível remover %s do cache de mercado.", path)
-        return False
-
-
 def run_precompute_housekeeping(
     cache: MarketPrecomputeCache, reference: str
 ) -> list[str]:
-    """Remove derived/precomputed keys older than the retention window."""
-    manifest = cache.load_manifest()
-    if manifest is None:
-        return []
-    entries = manifest.get("keys")
-    if not isinstance(entries, dict):
-        return []
-    kept: dict[str, object] = {}
-    removed: list[str] = []
-    for key, raw in sorted(entries.items()):
-        entry = raw if isinstance(raw, dict) else {}
-        latest = str(entry.get("latest_data_date") or "")
-        if latest and expired(latest, reference):
-            _remove(cache.derived_path(key).parent)
-            _remove(cache.artifact_path(key).parent)
-            removed.append(key)
-        else:
-            kept[key] = raw
-    if removed:
-        manifest["keys"] = kept
-        cache.write_manifest(manifest)
-    return removed
+    """Remove derived payloads older than the retention window."""
+    return cache.purge_expired(reference)
 
 
 def run_housekeeping(
@@ -144,8 +109,12 @@ def run_housekeeping(
 ) -> dict[str, list[str]]:
     """Run raw and precompute housekeeping for the market cache."""
     raw = MarketRawCache(cache_dir)
-    precompute = MarketPrecomputeCache(cache_dir)
     db = database if database is not None else database_of(repository)
+    precompute = MarketPrecomputeCache(
+        cache_dir,
+        database=db if db is not None else None,
+        repository=repository,
+    )
     return {
         "raw": run_raw_housekeeping(raw, reference, database=db),
         "precomputed": run_precompute_housekeeping(precompute, reference),

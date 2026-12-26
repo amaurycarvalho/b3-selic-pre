@@ -165,6 +165,41 @@ class Database:
         finally:
             connection.close()
 
+    def readonly_connect(self: Database) -> sqlite3.Connection:
+        """Open a read-only connection without creating or migrating files."""
+        if str(self.path) == ":memory:":
+            return self.connect()
+        uri = f"{self.path.resolve().as_uri()}?mode=ro&immutable=1"
+        try:
+            connection = sqlite3.connect(
+                uri,
+                uri=True,
+                timeout=self.busy_timeout_ms / 1000,
+                isolation_level=None,
+                detect_types=0,
+            )
+        except sqlite3.Error as exc:
+            raise map_sqlite_error(exc, "abrir banco somente leitura") from exc
+        try:
+            connection.execute("PRAGMA busy_timeout = 5000")
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("PRAGMA trusted_schema = OFF")
+            apply_security(connection)
+            apply_limits(connection)
+        except BaseException:
+            connection.close()
+            raise
+        return connection
+
+    @contextmanager
+    def readonly_connection(self: Database) -> Iterator[sqlite3.Connection]:
+        """Yield one read-only connection and close it afterwards."""
+        connection = self.readonly_connect()
+        try:
+            yield connection
+        finally:
+            connection.close()
+
     def initialize(self: Database, migrations: object = None) -> int:
         """Apply pending migrations lazily and return the schema version."""
         from b3_selic_pre.infrastructure.persistence.migrations import (

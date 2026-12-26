@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 from b3_selic_pre.domain.models import RateRecord
@@ -35,6 +35,13 @@ class _Settings:
 
 def _records(rate="13,65"):
     return [RateRecord(day252=1, day360=3, rate=rate)]
+
+
+def _latest_business_day() -> str:
+    day = datetime.now(UTC).date()
+    while day.weekday() >= 5:
+        day -= timedelta(days=1)
+    return day.isoformat()
 
 
 def _line(method, params, request_id):
@@ -102,7 +109,7 @@ def test_mcp_server_uses_repository_first_adapter_payloads(tmp_path):
     services = build_rates_services(
         cache_dir, database=database, lock_path=tmp_path / "rates.lock"
     )
-    today = datetime.now(UTC).date().isoformat()
+    today = _latest_business_day()
     fetched = datetime.now(UTC).isoformat()
     services.repository.replace_curve(
         "2020-01-02",
